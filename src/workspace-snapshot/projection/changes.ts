@@ -90,10 +90,11 @@ function readChangeSetRows(
   // maxRows <= 0 表示调用方不设上限：SQLite 的 LIMIT -1 就是「不限」，别退回成 1 行。
   const probeLimit = maxRows > 0 ? maxRows + 1 : -1
   const changedRows = db.prepare(`
-    SELECT ${LIST_ROW_COLUMNS}
+    SELECT ${LIST_ROW_COLUMNS}, b.body AS container_body
       FROM issue i
       JOIN issue_group g ON g.issue_id = i.issue_id AND g.group_name = 'row'
       LEFT JOIN issue_tombstone t ON t.issue_id = i.issue_id
+      LEFT JOIN issue_body b ON b.issue_id = i.issue_id AND i.type IN ('map', 'spec')
      WHERE i.last_change_version > ? AND t.issue_id IS NULL
      ORDER BY i.effort_id ASC, i.key ASC
      LIMIT ?`).all(since, probeLimit) as ListRow[]

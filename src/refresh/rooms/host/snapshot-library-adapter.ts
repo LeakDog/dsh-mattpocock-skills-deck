@@ -190,10 +190,17 @@ function blockedByGroupOf(issue: Issue, source: string, operation: string): Issu
 /** 一张票的组写入（列表电话）：只写这次真取到的那几组；`backend` 用来标出后端能力差异。 */
 export function issueWriteOf(issue: Issue, backend = ''): IssueWrite {
   const groups: IssueGroupsWrite = { row: complete(issueRowValueOf(issue)) }
+  // 列表已经带回的容器正文用于地图和规格页回放。薄行也会填空字符串，不能用它覆盖已知正文。
+  if ((issue.type === 'map' || issue.type === 'spec') && issue.body) groups.body = complete(issue.body, SOURCE_LIST, OPERATION_LIST)
   if (Array.isArray(issue.labels)) groups.labels = complete(labelsOf(issue))
   if (Array.isArray(issue.assignees)) groups.assignees = complete(actorsOf(issue))
-  groups.parents = parentsGroupOf(issue, SOURCE_LIST, OPERATION_LIST)
-  groups.blockedBy = blockedByGroupOf(issue, SOURCE_LIST, OPERATION_LIST)
+  // 薄列表省略关系很常见；它没读这两组，不能替换上次已确认的关系完整度。
+  if (issue.fieldStates?.parents?.reason !== 'not-expressed') {
+    groups.parents = parentsGroupOf(issue, SOURCE_LIST, OPERATION_LIST)
+  }
+  if (issue.fieldStates?.dependencies?.reason !== 'not-expressed') {
+    groups.blockedBy = blockedByGroupOf(issue, SOURCE_LIST, OPERATION_LIST)
+  }
   // 子票计数与合并信息：列表读结果里也常常带着（fieldStates 表态），照样按组写。
   const subIssues = subIssuesGroupOf(issue)
   if (subIssues !== undefined) groups.subIssues = subIssues
@@ -221,6 +228,8 @@ export function issueWriteOf(issue: Issue, backend = ''): IssueWrite {
 export function detailIssueWriteOf(issue: Issue, backend = ''): IssueWrite {
   const write = issueWriteOf(issue)
   write.groups.body = complete(typeof issue.body === 'string' ? issue.body : '', SOURCE_DETAIL, OPERATION_DETAIL)
+  write.groups.parents = parentsGroupOf(issue, SOURCE_DETAIL, OPERATION_DETAIL)
+  write.groups.blockedBy = blockedByGroupOf(issue, SOURCE_DETAIL, OPERATION_DETAIL)
   // 详情读结果里标签/指派是完整来源（有就给，没有就是确认没有）。
   if (!Array.isArray(issue.labels)) write.groups.labels = complete([], SOURCE_DETAIL, OPERATION_DETAIL)
   if (!Array.isArray(issue.assignees)) write.groups.assignees = complete([], SOURCE_DETAIL, OPERATION_DETAIL)

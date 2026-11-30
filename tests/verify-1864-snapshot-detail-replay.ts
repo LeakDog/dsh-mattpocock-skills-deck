@@ -162,16 +162,26 @@ async function main(): Promise<void> {
 
     // 先让库里有一张「别的票」，用来证明详情写入不碰它
     const other = issue({ key: '90', title: '阻塞者', state: 'closed' })
-    await recordIssueRows({ workspaceRoot: tempRoot, backend: 'github', repoIdentity: REPO.refId, rows: [other] })
+    const thin = issue({ key: '5', title: '子票五' })
+    await recordIssueRows({ workspaceRoot: tempRoot, backend: 'github', repoIdentity: REPO.refId, rows: [other, thin] })
     const beforeOther = await readIssueDetail({ workspaceRoot: tempRoot, backend: 'github', repoIdentity: REPO.refId, key: '90' })
+
+    // GitHub 写入回执可以留下已知正文，列表可以补上总数，两者都没有评论正文。
+    const savedBody = issue({ key: '6', title: '有评论的工单', body: '写入时已知的正文。', commentCount: 2 })
+    await recordIssueDetail({ workspaceRoot: tempRoot, backend: 'github', repoIdentity: REPO.refId, issue: savedBody })
+    const liveDetail = detailIssue()
+    const hostWithComments = hostOf({ workspaceRoot: tempRoot, detail: { ...liveDetail, ...savedBody } })
+    const firstWithComments = await hostWithComments.threads.handleIssueDetail({ number: 6, cwd: tempRoot, requireBody: true, requireComments: true })
+    check(hostWithComments.calls.get === 1, '缓存已有正文但未取评论时，打开详情应向后端取数', hostWithComments.calls)
+    check(firstWithComments.issue?.comments?.nodes[0]?.body === '一条评论', '打开详情时应交回后端取到的评论', firstWithComments.issue?.comments)
 
     // ── A. 第一次打开详情：发一次取数、按组写库、按老形状交回 ────────────────────
     const hostA = hostOf({ workspaceRoot: tempRoot, detail: detailIssue() })
-    const first: any = await hostA.threads.handleIssueDetail({ number: 5, cwd: tempRoot })
+    const first: any = await hostA.threads.handleIssueDetail({ number: 5, cwd: tempRoot, requireBody: true })
     check(first && first.ok === true, 'A1 第一次详情取数成功', first)
     check(hostA.calls.get === 1, 'A2 第一次真的发了一次取数', hostA.calls)
     check(first && first.issue && first.issue.body === '这是正文内容。', 'A3 交回的详情带正文', first && first.issue && first.issue.body)
-    check(!first || first.fromSnapshot !== true, 'A4 第一次不是从库回放（库里还没有详情）', first && first.fromSnapshot)
+    check(!first || first.fromSnapshot !== true, 'A4 刚入库的无正文列表行不能冒充详情', first && first.fromSnapshot)
 
     const stored = await readIssueDetail({ workspaceRoot: tempRoot, backend: 'github', repoIdentity: REPO.refId, key: '5' })
     check(!!stored && stored.issue?.body === '这是正文内容。', 'A5 详情写进了库（正文按组落库）', stored && stored.issue && stored.issue.body)
@@ -193,7 +203,7 @@ async function main(): Promise<void> {
 
     // ── B. 第二次打开同一张票：不再发取数，从库交回 ──────────────────────────────
     const hostB = hostOf({ workspaceRoot: tempRoot, detail: detailIssue() })
-    const second: any = await hostB.threads.handleIssueDetail({ number: 5, cwd: tempRoot })
+    const second: any = await hostB.threads.handleIssueDetail({ number: 5, cwd: tempRoot, requireBody: true, requireComments: true })
     check(second && second.ok === true, 'B1 第二次详情读成功', second)
     check(hostB.calls.get === 0, 'B2 第二次没有发取数（详情从库出）', hostB.calls)
     check(second && second.fromSnapshot === true, 'B3 回包标了 fromSnapshot', second && second.fromSnapshot)

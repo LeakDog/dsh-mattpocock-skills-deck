@@ -104,7 +104,7 @@ export const COMPLETION_RECORDED_GATES: Record<string, number> = {
   // 行数或时间越线时回整份（不给截断的变化集）；客户端版本比库里大时回整份；wf.snapshot 回包键集与
   // 改造前逐字相同，wf.probe 的补丁回包不再带整份快照（#1891：其余字段逐字不变、序列化远低于 4 KB）；
   // 环境检查页的诊断读数显示当前库版本且与库一致。单跑实测 42 条。
-  'verify-1890-read-channels': 43,
+  'verify-1890-read-channels': 46,
   // 2026-11-05 #1892（规格 #1885 I5「投影是纯函数」）：把「库里的行 → 界面形状」抽成纯投影
   // snapshot-view-projection.ts，并用搬前冻下的四份样本证明只搬不改行为——#1682 真机列表行
   // （容器树、已关闭行、拉取请求）、阻塞边与已关闭容器里的子票、两个工作单元的 Markdown 形态、
@@ -138,7 +138,7 @@ export const COMPLETION_RECORDED_GATES: Record<string, number> = {
   // unknown / 组缺席 / truncated + 空在两边都不写；状态与类型不知道时不兜成 open / issue；变化集的
   // 落点由宿主 placement 给（map / child / thin / issue 各走一遍），客户端不再按 parentKey 判容器归属，
   // 不知道的组并进已有行不抹掉已知值。单跑实测 38 条。
-  'verify-1885-review-row-merge': 38,
+  'verify-1885-review-row-merge': 40,
   // 2026-11-05 #1885 评审修复（规格 §6 / I7）：删除只走墓碑——真 SQLite 里 confirm-不存在（row=complete+null）
   // 之后行还在（只读打开文件数一行）、列表投影没有它、变化集 missing 有它、关库重开结论不变；
   // 票重新出现时墓碑被清掉、变化集改说「变了」；另一条入口 markMissing 仍然可用。单跑实测 19 条。
@@ -817,7 +817,7 @@ export const COMPLETION_RECORDED_GATES: Record<string, number> = {
   // 关库重开后仍在；第二扇守宿主那条详情电话：第一次取数写库、第二次与重启后都不再发取数、
   // 断网时交回上次已知、别的票不动；第三扇守详情页投影把「确认没有」与「不知道」画成两句话。
   'verify-1864-snapshot-detail': 47,
-  'verify-1864-snapshot-detail-replay': 35,
+  'verify-1864-snapshot-detail-replay': 37,
   // 2026-11-05 #1922：界面「曾取过但被淘汰」那一档退役，E 段的两条淘汰断言换成一条
   // 「没有详情、不是失败就是加载中」；24 条是单跑实测。
   'verify-1864-snapshot-detail-view': 24,
@@ -868,7 +868,7 @@ export const COMPLETION_RECORDED_GATES: Record<string, number> = {
   // deck-state 的读口写口、可见性判据四种组合，以及真挂 React 树走「只收起 / 只关开关 / 关整个 deck」
   // 三条路（关 deck 时清缓存并写跨刷新关闭标记）、刷新后不再补出（附反证），外加「关掉建议开关不收走模型工具」；
   // 单跑实测 50 条。
-  'verify-1879-suggest-deck-gate': 50,
+  'verify-1879-suggest-deck-gate': 53,
   // 2026-11-06 #1926：切会话时右侧面板整列闪黄。这一扇钉住两处判据：同一时刻的秒级 ISO（在线取数）
   // 与毫秒级 ISO（本机快照库回放）互比不算变（含仓里 5 行真实 GitHub 行），时间真的往后走时只有那一行
   // 算变，解析不出的时间串仍按原文比（夹具里的 't1' / 't2'）；清除闪烁的计时器按会话各排一个（两个会话
@@ -1829,4 +1829,3 @@ function main(): void {
 const invokedDirectly =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(url.fileURLToPath(import.meta.url))
 if (invokedDirectly) main()
-

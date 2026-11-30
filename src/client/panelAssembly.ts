@@ -39,6 +39,8 @@ declare const togglePanel: any;
 declare const host: any;
 declare const loadSnapshot: any;
 declare const startNamingGuardianEvents: any;
+declare const namingGuardianEvent: any;
+declare const scheduleActionProbe: any;
 declare const reconcileLogSwitch: any;
 declare const DECK_NATIVE_TYPE_ID: any;
 declare const DECK_NATIVE_TAB_KIND: any;
@@ -216,3 +218,11 @@ declare const CONTAINER_ACCENT: any;
     loadSnapshot(shared, false)
     // #265：命名守护常驻渲染钩子（面板未开也续跑；计划单经 wf.namingPlan 拉取后代执行改名）
     startNamingGuardianEvents()
+    // OpenCode 的工具不在窗口进程运行。窗口收到会话事件后，仍使用原版取数节流与改名计划。
+    const deckWindowEvents = ctx.get('deckWindowEvents');
+    if (deckWindowEvents) ctx.effect(function () {
+      return deckWindowEvents.subscribe(function (reason: string, cwd?: string): void {
+        namingGuardianEvent(reason)
+        if (reason === 'tool-result') scheduleActionProbe(cwd)
+      })
+    })

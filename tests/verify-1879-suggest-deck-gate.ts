@@ -160,15 +160,18 @@ async function main() {
   globalThis.deckSuggestOf = deckMod.deckSuggestOf
   globalThis.isDeckClosed = deckMod.isDeckClosed
   const gateMod = await imp('src/client/statusbar/suggestGate.ts')
-  const visibleOf = function (table) {
+  const visibleOf = function (table, hasStatusBar = true) {
     flagTable = table
-    return gateMod.suggestBubbleVisibleOf('D:/ws/demo')
+    return gateMod.suggestBubbleVisibleOf('D:/ws/demo', hasStatusBar)
   }
   check(visibleOf({ 'D:/ws/demo|deckTools': 'on', 'D:/ws/demo|statusBar': 'show', 'D:/ws/demo|suggest': 'on' }) === true, 'deck 开着、开关开 → 显示。')
   check(visibleOf({ 'D:/ws/demo|deckTools': 'on', 'D:/ws/demo|statusBar': 'show', 'D:/ws/demo|suggest': 'off' }) === false, 'deck 开着、开关关 → 不显示。')
   check(visibleOf({ 'D:/ws/demo|deckTools': 'on', 'D:/ws/demo|statusBar': 'hide', 'D:/ws/demo|suggest': 'on' }) === false, '只是胶囊收起（deck 工具箱仍开）→ 不显示。')
   check(visibleOf({ 'D:/ws/demo|deckTools': 'off', 'D:/ws/demo|statusBar': 'show', 'D:/ws/demo|suggest': 'on' }) === false, 'deck 工具箱关掉（胶囊开关仍是 show）→ 不显示。')
   check(visibleOf({ 'D:/ws/demo|deckTools': 'off' }) === false, 'deck 工具箱关掉、另外两格都缺省 → 不显示。')
+  check(visibleOf({ 'D:/ws/demo|statusBar': 'hide' }, false) === true, '宿主不显示状态栏时，状态栏收起设置不隐藏建议。')
+  check(visibleOf({ 'D:/ws/demo|suggest': 'off' }, false) === false, '宿主不显示状态栏时，建议开关仍可隐藏建议。')
+  check(visibleOf({ 'D:/ws/demo|deckTools': 'off' }, false) === false, '宿主不显示状态栏时，关闭整个 Deck 仍会隐藏建议。')
   // 判据函数缺席（老产物、渲染替身）时按显示处理，行为与改动前一样。
   const savedFolded = globalThis.isDeckCapsuleFolded
   delete globalThis.isDeckCapsuleFolded
@@ -362,7 +365,8 @@ async function main() {
   console.log('')
   console.log('== 第六件事：接线 ==')
   const statusBarSrc = readText('src/client/statusbar/StatusBar.ts')
-  check(statusBarSrc.indexOf('SuggestStreamMount, { sid: sid, cwd: s.cwd }') >= 0, '状态栏两处挂载都把 cwd 交给取数组件（判据要靠它读本工作区的开关）。')
+  const statusWiring = /SuggestStreamMount, \{ sid: sid, cwd: s\.cwd, hasStatusBar: props\.hasStatusBar \}/g
+  check((statusBarSrc.match(statusWiring) || []).length === 2, '状态栏两处挂载都传入工作区目录和宿主是否显示状态栏。')
   const streamSrc = readText('src/client/statusbar/suggestStream.ts')
   check(streamSrc.indexOf('useSuggestBubbleGate(props, group, setGroup)') >= 0 && streamSrc.indexOf('if (!group || !visible) return null') >= 0, '挂载组件问判据钩子，并在不该显示时不画气泡。')
   const gateSrc = readText('src/client/statusbar/suggestGate.ts')

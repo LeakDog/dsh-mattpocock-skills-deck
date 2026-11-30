@@ -79,6 +79,7 @@ export let lastFocusProbe: number = 0;
 // v1.5 T10 R9（Q4 拍板 · docs/archive/DESIGN.md 12.2）：关键动作后延迟探测 —— 完成/执行/交接后面板尽快反映 GitHub 变化；
 //   防抖（一次只排一个）+ 探测本身 1 次轻量 REST，配额安全
 export let _actionProbePending: boolean = false;
+const deckWriteWorkspaces = new Set<string>();
 // #1418：同一个工作区里的会话（shared 加上 cwd 归一后同键的 store）收成一串 ——
 //   探测回包要扇出的地方不止「确有变化」这一处：探测失败时也要让整组看见失败，
 //   所以这串名单提到外面来，两处共用同一套分组判据（各写一份迟早长岔）。
@@ -231,15 +232,29 @@ export const probeNow = function (fromFocus: any, runtimeOpts?: any): void {
   }
   refreshGroup(target);
 };
-export const scheduleActionProbe = function (): void {
+export const scheduleActionProbe = function (writtenCwd?: string): void {
+  if (writtenCwd) deckWriteWorkspaces.add(wsKeyOf(writtenCwd));
   if (_actionProbePending) return;
   _actionProbePending = true;
-  if (timer === undefined) { _actionProbePending = false; return; }
+  if (timer === undefined) { _actionProbePending = false; deckWriteWorkspaces.clear(); return; }
   timer.timeout(function (): void {
-    // #232 R3 · 发起时刻资格复检：排队期间页签已藏 → 跳过本次发起新扫描；
-    // 已发出的在途请求不受影响（R4 由 loadSnapshot 分支保障），恢复通道见 startAutoProbe。
-    try { if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') { _actionProbePending = false; return; } } catch (e232ag) {}
     _actionProbePending = false;
+    // 窗口隐藏时不发起检查，也不丢掉已确认的写入；回到前台后补一次刷新。
+    try { if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return; } catch (e232ag) {}
+    const cwd = deckWriteWorkspaces.size ? probeTargetNow(false, 0) : undefined;
+    const currentWorkspaceWasWritten = !!cwd && deckWriteWorkspaces.has(wsKeyOf(cwd));
+    deckWriteWorkspaces.clear();
+    // GitLab 和 Markdown 的探针不把工单内容写进快照库。确认当前工作区有工具写入时，直接重取一次。
+    if (currentWorkspaceWasWritten) {
+      const group = groupOf(cwd);
+      const primary = group.find((st: any) => ['markdown', 'gitlab'].includes(st.selection?.backendId));
+      if (primary) {
+        void Promise.resolve(loadSnapshot(primary, true, true)).then(function (): any {
+          return runSnapshotVersionTickGroup(groupOf(cwd), 'deck-tool-write');
+        }).catch(function (): null { return null; });
+        return;
+      }
+    }
     probeNow(false);
   }, ((typeof SYNC === 'object' && SYNC && SYNC.ACTION_PROBE_WINDOW_MS) || 8000));
 };
@@ -264,7 +279,11 @@ export const startAutoProbe = function (): void {
   //   （hidden 期间积压的差值由首拍栅格上报 + 本监听双保险收敛；共用 FOCUS_PROBE_MIN_MS 限流）。
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('visibilitychange', function (): void {
-      try { if (document.visibilityState === 'visible') probeNow(true); } catch (e232v) {}
+      try {
+        if (document.visibilityState !== 'visible') return;
+        if (deckWriteWorkspaces.size) scheduleActionProbe();
+        else probeNow(true);
+      } catch (e232v) {}
     });
   }
 };

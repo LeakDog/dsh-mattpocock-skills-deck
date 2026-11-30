@@ -83,10 +83,11 @@ async function main(): Promise<void> {
 
     const blocked = { key: '50', title: '已关闭的子票', state: 'closed' as const }
     const rows: Issue[] = [
-      issue({ key: '100', type: 'map', title: '地图 100' }),
+      issue({ key: '100', type: 'map', title: '地图 100', body: '## Destination\n\n地图正文。' }),
       issue({
         key: '5',
         title: '子票 5',
+        body: '普通列表不应带出工单正文。',
         parentKey: '100',
         updatedAt: '2026-11-02T00:00:00Z',
         labels: [{ name: 'ready-for-agent', color: '00ff00' }],
@@ -95,7 +96,7 @@ async function main(): Promise<void> {
         fieldStates: fieldStates('100', [blocked]),
       }),
       issue({ key: '50', title: '已关闭的子票', state: 'closed', parentKey: '100', closedAt: '2026-10-20T00:00:00Z' }),
-      issue({ key: '200', type: 'spec', title: '规格 200' }),
+      issue({ key: '200', type: 'spec', title: '规格 200', body: '## 目的\n\n规格正文。' }),
     ]
 
     // A. 第一批列表写入：五组都进库，回放出的容器树与在线组装同形
@@ -115,9 +116,9 @@ async function main(): Promise<void> {
     })
     check(replay1 !== null, 'A2 库读得回首屏回放', replay1)
     const map100 = findContainer(replay1, '100')
-    check(map100 && map100.type === 'map', 'A3 地图容器从库回放出来', map100 && map100.type)
+    check(map100?.type === 'map' && map100.body === '## Destination\n\n地图正文。', 'A3 地图容器及正文从库回放出来', map100)
     const ticket5 = findTicket(map100, '5')
-    check(ticket5 !== undefined, 'A4 子票挂在父容器下面（父子关系来自库里的边）', map100 && map100.tickets.map((t: any) => t.key))
+    check(ticket5?.body === '', 'A4 子票挂在父容器下面且不带工单正文', ticket5)
     check(ticket5 && ticket5.labels?.[0]?.name === 'ready-for-agent', 'A5 标签组回放', ticket5 && ticket5.labels)
     check(ticket5 && ticket5.assignees?.[0]?.login === 'alice', 'A6 指派组回放', ticket5 && ticket5.assignees)
     const cap = ticket5 && ticket5.blockedBy && ticket5.blockedBy[0]
@@ -127,7 +128,7 @@ async function main(): Promise<void> {
       ticket5 && ticket5.blockedBy,
     )
     check(findTicket(map100, '50') !== undefined, 'A8 已关闭子票也在容器树里', map100 && map100.tickets.map((t: any) => t.key))
-    check(findContainer(replay1, '200') !== undefined, 'A9 规格容器从库回放出来')
+    check(findContainer(replay1, '200')?.body === '## 目的\n\n规格正文。', 'A9 规格容器及正文从库回放出来')
     check(replay1.snapshot.repository && replay1.snapshot.repository.refId === REPO.refId, 'A10 回放信封带仓库身份')
 
     // B. 第二批只写变化的两条：旧行不被整份重写，版本号前进
@@ -174,7 +175,9 @@ async function main(): Promise<void> {
       repoIdentity: REPO.refId,
       repo: REPO,
     })
-    check(findTicket(findContainer(replay3, '100'), '50') !== undefined, 'C2 整池重建后已关闭票仍在库里')
+    const rebuiltMap = findContainer(replay3, '100')
+    check(findTicket(rebuiltMap, '50') !== undefined && rebuiltMap?.body === '## Destination\n\n地图正文。',
+      'C2 整池重建后已关闭票与上次读到的地图正文仍在库里')
 
     // D. 关掉句柄重开：数据在真文件里，不靠进程内状态
     closeSnapshotLibraries()

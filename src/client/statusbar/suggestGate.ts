@@ -26,15 +26,18 @@ declare function suggestClosedRemember(...args: any[]): any;
 declare const React: any;
 
 /**
- * 气泡该不该显示：唯一判据 =「deck 没有收起」并且「这个工作区的建议开关是开」。
- * 「收起」由 isDeckCapsuleFolded 一处判：deck 工具箱关掉、或者胶囊状态栏被收起，两种都算。
+ * 有状态栏时沿用原版的收起规则。宿主不显示状态栏时，仍尊重工作区的 Deck 和建议开关，
+ * 否则默认收起的状态栏会把建议一并隐藏，而用户没有按钮可以展开它。
  * 判据函数缺席（老产物、门禁里的渲染替身）时按显示处理，与改动前一样；判据自己抛错时也按显示处理 ——
  * 宁可多显示一次，也不要让一次读设置失败把气泡永久藏掉。
  */
-export const suggestBubbleVisibleOf = function (cwd: any): boolean {
+export const suggestBubbleVisibleOf = function (cwd: any, hasStatusBar = true): boolean {
   try {
-    if (typeof isDeckCapsuleFolded !== 'function' || typeof deckSuggestOf !== 'function') return true
-    if (isDeckCapsuleFolded(cwd) === true) return false
+    if (typeof deckSuggestOf !== 'function') return true
+    if (hasStatusBar) {
+      if (typeof isDeckCapsuleFolded !== 'function') return true
+      if (isDeckCapsuleFolded(cwd) === true) return false
+    } else if (typeof isDeckClosed === 'function' && isDeckClosed(cwd) === true) return false
     return deckSuggestOf(cwd) !== 'off'
   } catch (e) { return true }
 }
@@ -70,7 +73,7 @@ export const suggestSkipOnDeckClosed = function (cwd: any, sid: any): boolean {
 export const useSuggestBubbleGate = function (props: any, group: any, setGroup: any): boolean {
   const cwd = (props && props.cwd) ? String(props.cwd) : ''
   const sid = (props && props.sid) ? String(props.sid) : ''
-  const visible = suggestBubbleVisibleOf(cwd)
+  const visible = suggestBubbleVisibleOf(cwd, props?.hasStatusBar)
   React.useEffect(function () {
     if (!suggestSkipOnDeckClosed(cwd, sid)) return
     try { setGroup(null) } catch (e) {}

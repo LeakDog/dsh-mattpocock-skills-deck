@@ -258,7 +258,7 @@
       st.issueMode = 'loading'; st.issueError = null; emit(st)
       const cwdArg = st.cwd ? { cwd: st.cwd } : {}
       const dtT0 = Date.now()
-      return host.call('wf.issueDetail', Object.assign({ number: num }, effortId ? { effortId } : {}, cwdArg)).then(function (res: any) {
+      return host.call('wf.issueDetail', Object.assign({ number: num, requireBody: true, requireComments: true }, effortId ? { effortId } : {}, cwdArg)).then(function (res: any) {
         try { if (res && res.ok) log('info', 'host.call', { method: 'wf.issueDetail', latencyMs: Date.now() - dtT0, ok: true, kind: 'detail' }); else log('warn', 'host.call.fail', { method: 'wf.issueDetail', kind: 'detail', errorHash: dswsLogHash(dswsLogTrunc(String(((res && res.error && (res.error.message || res.error.kind)) || 'detail-not-ok')), 120, 'error')) }) } catch (eL) {}
         if (!res) return failDetail({ kind: 'network', message: tr('err.snapshotEmpty'), raw: '' })
         if (res.ok) {

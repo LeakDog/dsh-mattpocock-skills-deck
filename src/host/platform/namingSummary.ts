@@ -102,6 +102,7 @@ export function createNamingSummary(deps: any): {
   function service(name: string): any {
     try { return (ctx && typeof ctx.get === 'function') ? ctx.get(name) : undefined } catch (e) { return undefined }
   }
+  function namingChanged(): void { try { service('deckHostEvents')?.namingChanged?.() } catch (e) {} }
   function logSummary(sid: string, outcome: string): void {
     try { if (logCtx) logCtx.fire('info', 'naming.summary', { sidHash: hash8(sid), outcome: outcome }) } catch (e) {}
   }
@@ -216,7 +217,7 @@ export function createNamingSummary(deps: any): {
         return done({ ok: false, reason: 'llm-empty-retry' })
       }
       clearTransient(sid)
-      try { await h.applySummaryResult({ sessionId: sid, ok: true, hint: summary }) } catch (e4) {}
+      try { await h.applySummaryResult({ sessionId: sid, ok: true, hint: summary }); namingChanged() } catch (e4) {}
       return finish('ok', 'ok')
     })().then(done, function (e: any) {
       try { delete inFlight[sid] } catch (e2) {}
@@ -232,7 +233,7 @@ export function createNamingSummary(deps: any): {
         const h = await naming()
         if (h && typeof h.handleDirectCreated === 'function' && sid && key) {
           const r = await h.handleDirectCreated({ sessionId: sid, key: key, title: title })
-          if (r && r.attributed) clearTransient(sid)
+          if (r && r.attributed) { clearTransient(sid); namingChanged() }
         }
       } catch (e) {}
       try { await maybeSummarize(sid) } catch (e2) {}

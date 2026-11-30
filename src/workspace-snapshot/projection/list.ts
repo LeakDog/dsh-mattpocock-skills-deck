@@ -7,7 +7,7 @@
 // 排序按状态、更新时间倒序、票号升序：状态相同的票最近更新的在前，时间相同的用票号定序，
 // 保证同一份库每次读出来的顺序稳定（分页与门禁都需要）。
 //
-// 正文不进列表：它是几十 KB 的大字段，列表查询永远不该读它（#1864 把它挪到 issue_body）。
+// 普通列表不读正文。首屏回放可明确请求地图和规格的正文，与行在同一读事务中取回。
 // 子票计数与合并时间各自由自己的组读，行组不再带它们——一行只有一个主人。
 import type { DatabaseSync } from 'node:sqlite'
 import type {
@@ -70,6 +70,7 @@ export interface ListRow {
   status_visible: string | null
   status_source: string | null
   status_conflict_json: string | null
+  container_body?: string | null
 }
 
 /**
@@ -92,11 +93,13 @@ export function readListProjection(
   const where = state === 'all'
     ? 'WHERE t.issue_id IS NULL'
     : 'WHERE i.state = ? AND t.issue_id IS NULL'
+  const includeContainerBodies = query?.includeContainerBodies === true
   const sql = `
-    SELECT ${LIST_ROW_COLUMNS}
+    SELECT ${LIST_ROW_COLUMNS}${includeContainerBodies ? ', b.body AS container_body' : ''}
       FROM issue i
       JOIN issue_group g ON g.issue_id = i.issue_id AND g.group_name = 'row'
       LEFT JOIN issue_tombstone t ON t.issue_id = i.issue_id
+      ${includeContainerBodies ? "LEFT JOIN issue_body b ON b.issue_id = i.issue_id AND i.type IN ('map', 'spec')" : ''}
       ${where}
      ORDER BY i.state ASC, i.updated_at_ms DESC, i.key ASC
      ${limit === null ? '' : 'LIMIT ?'}`
@@ -134,6 +137,8 @@ export function projectListRows(db: DatabaseSync, rows: ListRow[]): ListIssue[] 
       effortId: row.effort_id,
       key: row.key,
       row: toRowValue(row),
+      ...(typeof row.container_body === 'string' && groupStates.get(`${issueId}:body`)?.completeness === 'complete'
+        ? { containerBody: row.container_body } : {}),
       labels: labelsByIssue.get(issueId) ?? [],
       assignees: assigneesByIssue.get(issueId) ?? [],
       parents: edgesByIssue.get(issueId)?.parents ?? [],

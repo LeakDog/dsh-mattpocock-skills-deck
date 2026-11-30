@@ -13,7 +13,8 @@
  *     并进已有行时不拿「不知道」去盖「已知」（规格 I6 三态）。
  *  3. 「这一行该放在哪里」由宿主的回包说了算（item.placement，见快照库变化集投影）：
  *     map = 这一行自己是容器，child = 挂到哪个容器的子票里，thin = 已关闭容器里已关闭子票的瘦身行，
- *     issue = 未挂图票。客户端不查 parentKey、不自己判容器归属（规格 D1「领域规则一处实现」）。
+ *     issue = 未挂图票。与完整快照一样，issues 同时供主清单读取容器和可见子票；thin 不进主清单。
+ *     客户端不查 parentKey、不自己判容器归属（规格 D1「领域规则一处实现」）。
  *     老回包没有这一格时按 issue（未挂图票）机械落位，不重新实现一遍规则。
  *  4. 墓碑行从四处一起拿掉（未挂图票、容器子票、容器本身、瘦身行）；容器自己被判不存在时整个拿掉。
  *     删除与否是宿主回包（missing）的决定，这里只照单执行，不猜「没出现就是删了」。
@@ -99,6 +100,7 @@ export function changeRowPatch(item: any, rowFieldsOf?: ((row: any) => any) | nu
   if (f.parentKey.known) patch.parentKey = f.parentKey.value
   if (f.blockedBy.known) patch.blockedBy = f.blockedBy.value
   if (f.mergedAtMs.known) patch.mergedAt = changeIsoOf(f.mergedAtMs.value)
+  if (item.containerProfile) Object.assign(patch, item.containerProfile)
   return patch
 }
 
@@ -146,7 +148,7 @@ export function applySnapshotChangeSet(
   const maps: any[] = snapshot.maps.slice()
   const issues: any[] = snapshot.issues.slice()
   const thin: any[] = Array.isArray(snapshot.thinTickets) ? snapshot.thinTickets.slice() : []
-  const redrawn: string[] = []
+  const redrawn = new Set<string>()
   const removed: string[] = []
   const clonedMaps: Record<number, boolean> = {}
 
@@ -172,11 +174,13 @@ export function applySnapshotChangeSet(
     for (let i = 0; i < keys.length; i++) if (!changeSameValue(held[keys[i]], patch[keys[i]], keys[i])) return true
     return false
   }
-  /** 把这一行从所有「票所在的位置」拿掉（容器本身不在内）：换位置、或墓碑都走这一句。 */
-  const detachFromPlaces = function (id: string): boolean {
+  /** 从旧落点移除；仍进主清单的行保留已知字段，由 putIssue 合并。 */
+  const detachFromPlaces = function (id: string, keepListRow = false): boolean {
     let hit = false
-    const at = issueIndexOf(id)
-    if (at >= 0) { issues.splice(at, 1); hit = true }
+    if (!keepListRow) {
+      const at = issueIndexOf(id)
+      if (at >= 0) { issues.splice(at, 1); hit = true }
+    }
     const thinAt = thinIndexOf(id)
     if (thinAt >= 0) { thin.splice(thinAt, 1); hit = true }
     for (let mi = 0; mi < maps.length; mi++) {
@@ -190,11 +194,11 @@ export function applySnapshotChangeSet(
     if (at >= 0) {
       if (!differs(issues[at], patch)) return
       issues[at] = Object.assign({}, issues[at], patch)
-      redrawn.push(id)
+      redrawn.add(id)
       return
     }
     issues.push(Object.assign({}, patch))
-    redrawn.push(id)
+    redrawn.add(id)
   }
   const putMap = function (id: string, patch: any): void {
     for (let mi = 0; mi < maps.length; mi++) {
@@ -202,27 +206,27 @@ export function applySnapshotChangeSet(
       if (!differs(maps[mi], patch)) return
       // 更新容器头时保留它已经拼好的 tickets / stats 等派生格（补丁只表达这一行知道的字段）。
       maps[mi] = Object.assign({}, maps[mi], patch)
-      redrawn.push(id)
+      redrawn.add(id)
       return
     }
-    detachFromPlaces(id)
+    detachFromPlaces(id, true)
     maps.push(Object.assign({ tickets: [] }, patch))
-    redrawn.push(id)
+    redrawn.add(id)
   }
   const putChild = function (id: string, patch: any, placement: ChangePlacement): void {
     const mi = mapIndexOf(placement.containerEffortId, placement.containerKey)
-    if (mi < 0) { putIssue(id, patch); return }
+    if (mi < 0) return
     const map = writableMap(mi)
     for (let ti = 0; ti < map.tickets.length; ti++) {
       if (identity(map.tickets[ti]) !== id) continue
       if (!differs(map.tickets[ti], patch)) return
       map.tickets[ti] = Object.assign({}, map.tickets[ti], patch)
-      redrawn.push(id)
+      redrawn.add(id)
       return
     }
-    detachFromPlaces(id)
+    detachFromPlaces(id, true)
     map.tickets.push(Object.assign({}, patch))
-    redrawn.push(id)
+    redrawn.add(id)
   }
   const putThin = function (id: string, patch: any, placement: ChangePlacement): void {
     // 瘦身行只留查标题要用的四样（标题目录、状态、类型、身份），与组装层 thinRowOf 同口径。
@@ -238,26 +242,27 @@ export function applySnapshotChangeSet(
     if (at >= 0) {
       if (!differs(thin[at], next)) return
       thin[at] = next
-      redrawn.push(id)
+      redrawn.add(id)
       return
     }
     detachFromPlaces(id)
     thin.push(next)
-    redrawn.push(id)
+    redrawn.add(id)
   }
   const placeRow = function (id: string, patch: any, placement: ChangePlacement): void {
-    if (placement.place === 'map') { putMap(id, patch); return }
     if (placement.place === 'thin') { putThin(id, patch, placement); return }
-    if (placement.place === 'child') { putChild(id, patch, placement); return }
+    if (placement.place === 'map') putMap(id, patch)
+    if (placement.place === 'child') putChild(id, patch, placement)
     putIssue(id, patch)
   }
 
-  ;(Array.isArray(changes) ? changes : []).forEach(function (item: any): void {
+  const rows = (Array.isArray(changes) ? changes : []).map(function (item: any) {
     const patch = changeRowPatch(item, fieldsOf)
-    const id = identity(patch)
-    if (!id) return
-    placeRow(id, patch, changePlacementOf(item))
+    return { id: identity(patch), patch, placement: changePlacementOf(item) }
   })
+  // 同批新建的容器要先落位：变化行按票键排序，子票可能出现在父票前面。
+  for (const { id, patch, placement } of rows) if (id && placement.place === 'map') placeRow(id, patch, placement)
+  for (const { id, patch, placement } of rows) if (id && placement.place !== 'map') placeRow(id, patch, placement)
 
   ;(Array.isArray(missing) ? missing : []).forEach(function (tomb: any): void {
     const id = identity({ effortId: String((tomb && tomb.effortId) || ''), key: (tomb && tomb.key) })
@@ -276,5 +281,5 @@ export function applySnapshotChangeSet(
     else delete deck.counts
     out.deck = deck
   }
-  return { snapshot: out, redrawn: redrawn, removed: removed }
+  return { snapshot: out, redrawn: Array.from(redrawn), removed: removed }
 }

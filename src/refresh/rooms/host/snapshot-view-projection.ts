@@ -11,8 +11,7 @@
  *     再按更新时间倒序（没有时间的排最后），再按 (effortId, key) 升序。这条顺序就是库列表读的
  *     ORDER BY i.state ASC, i.updated_at_ms DESC, i.key ASC；投影自己再排一遍，是为了不把
  *     「读出来碰巧是什么顺序」当成投影的输入。改这里之前先确认：库列表读与这份比较器是同一口径。
- *  3. 行 → 票的换算是直通：库列表行没有正文（正文属于详情），所以这里给的 body 一律是空串，
- *     地图/规格的区块会解析成空——不要用「看着不像空」去补一份正文，那会让列表看起来取过详情。
+ *  3. 行 → 票的换算是直通：首屏回放可以显式取地图和规格的完整正文；未读到正文就给空串。
  *     三态照实写（#1893 按规格 I6 收紧， #1885 评审修复起与客户端共用一份换算）：组记录缺席、
  *     或组是 unknown，整个字段都不写——不补空数组冒充「确认没有」；complete + 空才是确认没有
  *     （写空数组或 null）；truncated + 空表示一条都没取到，同样不写。行的状态与类型也不再兜底成
@@ -62,7 +61,7 @@ export function isoOf(value: unknown): string | null {
  * 一行库记录 → tracker 契约里的 Issue 形状。
  *
  * 换算里「知道哪些字段」全部来自 src/shared/snapshot-row-fields.ts（与客户端变化集合共用同一份），
- * 本函数只负责宿主侧的输出形状：列表行没有正文，body 一律空串；标题/地址/时间这些 required 格子
+ * 本函数只负责宿主侧的输出形状：没随列表取到容器正文时，body 写空串；标题、地址、时间这些必填字段
  * 在不知道时仍写空串/0（这是列表行既有契约，界面按空串显示），但组字段与状态、类型不兜底——
  * 组不知道就不写；状态/类型不知道也不写（#1885 评审 D：不替后端下结论）。
  * #1870：数字编号一并补上（键是纯数字时），增量索引只认 number。
@@ -76,7 +75,7 @@ export function issueOfRow(item: ListIssue): any {
     ...(f.type.known ? { type: f.type.value } : null),
     title: f.title.known ? f.title.value : '',
     ...(f.state.known ? { state: f.state.value } : null),
-    body: '',
+    body: item.containerBody ?? '',
     url: f.url.known ? f.url.value : '',
     createdAt: f.createdAtMs.known ? isoOf(f.createdAtMs.value) : '',
     updatedAt: f.updatedAtMs.known ? isoOf(f.updatedAtMs.value) : '',

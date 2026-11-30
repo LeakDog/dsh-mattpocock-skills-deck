@@ -25,6 +25,7 @@ declare function noticeIcon(kind: unknown): string;
 declare const DSW_REPO_URL: string;
 declare const DSW_VERSION: unknown;
 declare const DiagnosticLogSection: (props: { sessionId?: unknown }) => unknown;
+declare const RDOM: { createPortal(node: unknown, container: HTMLElement): unknown } | null;
 // #1802：设置页每次挂上来都重读一次本机设置文档。内核的惰性读只问一次，重开设置页不再重读，
 //   于是别的窗口刚写进去的值看不到；重读要合并本窗还没落盘的待写格再替换内存文档（实现见 kernel/settings-view-reload.ts）。
 declare function settingsViewReload(): void;
@@ -76,7 +77,7 @@ function DeckHeaderActions(props: any): unknown {
   deckEnsureBaseStylesOnce()
   return React.createElement(ui.ActionCluster, props || {})
 }
-export     const SettingsPage = (props: { sessionId?: unknown }): unknown => {
+export     const SettingsPage = (props: { sessionId?: unknown; settingsHeader?: HTMLElement }): unknown => {
       const cx = React.useContext(DswsCtx)
       const h = cx ? cx.h : React.createElement
       // T5 修订：订阅 store（设置页独立于面板 dock，需自己订阅 shared 才能渲染 flash toast）
@@ -99,31 +100,29 @@ export     const SettingsPage = (props: { sessionId?: unknown }): unknown => {
       const overview = useWsOverview(cx, sharedSt)
       // T5 修订：设置页内 toast（独立于面板 dock 的 notice 渲染）
       const cfgNotice = sharedSt.notice
+      // OpenCode 绘制标题和说明。把原有操作放在它的标题栏里，仍由当前 React 页面管理状态。
+      const nativeHeader = props?.settingsHeader && RDOM ? props.settingsHeader : undefined
+      // 标题右侧保留更新、联系、Star 和 Issue 入口；构建注入的版本号链接到仓库首页。
+      const header = h('div', { className: 'dsws-cfg-head', style: { flexWrap: 'wrap' } }, [
+        nativeHeader ? null : Icon({ scheme: 'compass', size: 20 }),
+        nativeHeader ? null : h('span', { className: 't' }, tr('panel.title')),
+        h('span', { className: 's', style: { color: 'var(--dsw-alias-label-caption,#8b8b95)' } }, [
+          Ic({ n: 'dot', size: 12 }),
+          h('span', null, tr('cfg.status')),
+          h('a', { className: 'dsws-hov', 'data-press': 'icon', 'data-log': 'settings.version', href: DSW_REPO_URL, target: '_blank', rel: 'noreferrer', style: { fontSize: 11, color: 'var(--dsw-alias-label-caption,#8b8b95)', textDecoration: 'none' } }, (typeof DSW_VERSION === 'string' ? DSW_VERSION.replace(/^v/, '') : '')),
+        ]),
+        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, [
+          h(UpdateEntryHost, { key: 'update' }),
+          h(DeckHeaderActions, { key: 'actions', size: 16 }),
+        ]),
+      ])
       return h('div', { className: 'dsws-cfg', style: { position: 'relative' } }, [
         cfgNotice ? h('div', { className: 'dsws-note', style: { display: 'flex', alignItems: 'center', gap: 6, top: 10, bottom: 'auto', right: 'auto', left: 14 } }, [
           Ic({ n: noticeIcon(cfgNotice.kind), size: 13, color: NOTICE_COLOR[cfgNotice.kind] || '#4ade80' }),
           h('span', null, cfgNotice.text),
         ]) : null,
-        // 增-1（#520）改-2（#521）改-3（base 0.1.5）：标题同一行右侧是更新入口与页头静默簇（联系 / Star / Issue 三枚静默图标；
-        //   悬停介绍、跳转网址、键盘聚焦都由包统一提供，窄窗口换行到标题下方；状态小字旁显示构建注入的版本号去 v 前缀数字，点跳仓库首页）
-        h('div', { className: 'dsws-cfg-head', style: { flexWrap: 'wrap' } }, [
-          Icon({ scheme: 'compass', size: 20 }),
-          h('span', { className: 't' }, tr('panel.title')),
-          h('span', { className: 's', style: { color: 'var(--dsw-alias-label-caption,#8b8b95)' } }, [
-            Ic({ n: 'dot', size: 12 }),
-            h('span', null, tr('cfg.status')),
-            // 版本号这一颗也是可点控件（点了跳仓库首页）：这次需求要求「每个可点控件」都有悬停、按压与点击日志，
-            //   原清单没点名它，按同一意图补齐，日志名与同屏其它页面导航保持同一套英文枚举。
-            h('a', { className: 'dsws-hov', 'data-press': 'icon', 'data-log': 'settings.version', href: DSW_REPO_URL, target: '_blank', rel: 'noreferrer', style: { fontSize: 11, color: 'var(--dsw-alias-label-caption,#8b8b95)', textDecoration: 'none' } }, (typeof DSW_VERSION === 'string' ? DSW_VERSION.replace(/^v/, '') : '')),
-          ]),
-          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, [
-            h(UpdateEntryHost, { key: 'update' }),
-            // 原两枚表情按钮（🌟 star / 💬 feedback）升级成 base 0.1.5 的页头静默簇（ActionCluster）：
-            //   三枚彩色图标按 28×28 排（size 16 加包内 12 内边距），排法与悬停提示交给包；本页不再各写一套图标、网址与提示文案。
-            h(DeckHeaderActions, { key: 'actions', size: 16 }),
-          ]),
-        ]),
-        h('div', { className: 'dsws-cfg-sub' }, tr('cfg.sub')),
+        nativeHeader ? RDOM?.createPortal(header, nativeHeader) : header,
+        nativeHeader ? null : h('div', { className: 'dsws-cfg-sub' }, tr('cfg.sub')),
         // #876：待重启横幅与更新面板 dialog 都收在入口件打开的面板里，本页不再另画。
         // 2026-09-21：这里原来是「打开位置」那一栏（DSH 右侧边栏 / BetterSidebar 二选一），整栏已删。
         //   面板只有 DSH 原生右侧边栏一条路，没有什么可选的，所以这一栏连着它的文案键一起撤掉。

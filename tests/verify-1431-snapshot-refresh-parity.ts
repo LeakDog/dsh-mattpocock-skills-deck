@@ -37,6 +37,7 @@ async function main(): Promise<void> {
         { key: '03', number: 3, title: '中文5处', state: 'OPEN', claimedBy: '', blockedBy: [2] },
         { key: '04', number: 4, title: '英文4处', state: 'OPEN', claimedBy: '', blockedBy: [2] },
         { key: '05', number: 5, title: '对账加微信', state: 'OPEN', claimedBy: '', blockedBy: [3, 4] },
+        { key: '06', number: 6, title: '阻塞边尚未读到', state: 'OPEN', claimedBy: '' },
       ],
     }],
     issues: [],
@@ -47,9 +48,10 @@ async function main(): Promise<void> {
   ok('mapBlockOf：数字阻塞边命中补零键的票（3 项）')
   const groups = derived.compute(st)
   assert.strictEqual(groups.length, 1, '一张地图一组')
+  assert.strictEqual(groups[0].open.length, 5, '未知阻塞边的票仍保留在开放票中')
   assert.strictEqual(groups[0].blocked.length, 3, 'compute blocked 为 3（03/04/05）')
   assert.strictEqual(groups[0].frontier.length, 1, 'frontier 仅剩 02')
-  ok('compute：blocked 3 张、frontier 1 张')
+  ok('compute：开放 5 张、受阻 3 张、待接 1 张，未知阻塞边不算待接')
 
   // —— 静态：首屏快照的 composer 分支也要算分组计数（与刷新同口径），两条路阻塞边同形 ——
   const snapSrc: string = fs.readFileSync(path.join(__dirname, '..', 'src', 'refresh', 'rooms', 'host', 'session-snapshot-cache.ts'), 'utf8')

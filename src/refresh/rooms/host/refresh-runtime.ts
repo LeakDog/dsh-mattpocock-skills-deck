@@ -409,7 +409,9 @@ export function createRefreshWiring(deps: any): any {
   function attach(): any {
     let detach = function (): void {}
     try { const r: any = writeEvents.attach(d.ctx); if (r && typeof r.detach === 'function') detach = r.detach } catch (e: any) {}
-    return { detach: detach }
+    // OpenCode 的模型工具与界面分进程运行；界面宿主接到已确认的建票结果后，沿用同一条编号归属路径。
+    const stopDeckWrites = d.ctx?.get?.('deckHostEvents')?.onTicketCreated?.(onDeckWrite)
+    return { detach() { detach(); stopDeckWrites?.() } }
   }
 
   // #1082：工作路线读写零件只造一份 —— 工具依赖与「面板跨会话在办表」共用（同一份存档、同一套零件）。

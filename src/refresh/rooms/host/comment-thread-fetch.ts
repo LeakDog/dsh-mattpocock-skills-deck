@@ -251,7 +251,12 @@ export function createCommentThreads(deps: CommentThreadsDeps): any {
         return reply
       }
       const local: any = libKey ? await readLocalDetail(lib, libKey, key, String(n), effortIdOfDetail) : null
-      if (local && local.issue && !local.issue.referenceSkeleton && isFreshDetail(local.issue)) {
+       // 列表和写入回执也会更新缓存时间。详情页要求的正文或首屏评论尚未取到时，要向后端取数。
+       const bodyKnown = local?.issue?.groups?.body?.completeness === 'complete'
+       const commentsState = local?.issue?.groups?.comments?.completeness
+       const commentsKnown = commentsState === 'complete' || commentsState === 'truncated'
+       const hasRequestedDetail = (!args?.requireBody || bodyKnown) && (!args?.requireComments || commentsKnown)
+       if (local && local.issue && !local.issue.referenceSkeleton && isFreshDetail(local.issue) && hasRequestedDetail) {
         return finish({ ok: true, issue: detailOfProjection(local.issue), fromSnapshot: true })
       }
       // #1931：详情写库要带「读开始那一刻」的库版本，不能等写的时候才读；这一读在发后端请求之前。

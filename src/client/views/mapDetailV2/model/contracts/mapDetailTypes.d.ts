@@ -25,14 +25,14 @@ export interface MapTicketRow {
   mergedAt?: string | null
   /** 标签两种形状都可能在：名字字符串，或 {name,color} 对象。颜色优先取标签自己带的。 */
   labels?: Array<string | { name?: string | null; color?: string | null }> | null
-  /** 阻塞者编号；数字与字符串两种后端形状都收。 */
-  blockedBy?: Array<number | string> | null
+  /** 按需取数会给编号，快照库的列表投影也可以直接给阻塞者引用。 */
+  blockedBy?: Array<number | string | MapBlockerRef> | null
   /**
    * 阻塞者引用态旁表（#1768）：宿主把 `blockedBy` 压成编号时，把编号之外的信息（标题、状态）另放这里。
    * 阻塞者不在本图时，只看 `blockedBy` 分不出「还开着」与「已关闭」；这一格有状态才分得出，
    * 缺席（或这一格整个没有）就是读不到，按未知收口——未知不当作可接（与 deck 安全侧同口径）。
    */
-  blockedByRefs?: Array<{ key?: number | string | null; title?: string | null; state?: string | null }> | null
+  blockedByRefs?: MapBlockerRef[] | null
   /** 认领人（有的后端给 assignees，改从那里取第一个）。 */
   claimedBy?: string | null
   assignees?: Array<{ login?: string | null }> | null
@@ -41,6 +41,8 @@ export interface MapTicketRow {
   /** 行自带的类型名；只在标签里找不到 wayfinder 类型时兜底。 */
   type?: string | null
 }
+
+type MapBlockerRef = { key?: number | string | null; number?: number | string | null; title?: string | null; state?: string | null }
 
 /**
  * 容器的两种：探索地图（wayfinder:map，正文五区）与规格/实施地图（type=spec，正文七段）。

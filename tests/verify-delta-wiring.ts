@@ -258,8 +258,8 @@ async function run() {
   //   这一拍取不取数据交给按库版本推进的同步那一片（版本没变什么都不取，变了才取变化集）。
   check(!/res\.mode === 'patch'/.test(clientSrc) && !/applySnap\(res\.snapshot/.test(clientSrc), '④客户端不再吃探测回包里的整份快照（数据只从按库版本取的变化集来）')
   check(/runSnapshotVersionTickGroup\(group, res\.changed \? 'probe-changed' : 'probe-clean'\)/.test(clientSrc), '④这一拍交给版本同步，并把「有没有变化」如实交过去（runSnapshotVersionTickGroup）')
-  const clientCode = stripComments(clientSrc)
-  check((clientCode.match(/loadSnapshot\(primary, true, true\)/g) || []).length === 0, '④探测路不再自己发整份重建（实得 ' + (clientCode.match(/loadSnapshot\(primary, true, true\)/g) || []).length + ' 处）')
+  const probeCode = stripComments(clientSrc).split('export const probeNow = ')[1]?.split('export const scheduleActionProbe = ')[0]
+  check(!!probeCode && !/\bloadSnapshot\(/.test(probeCode), '④轻量探测不发整份重建；已确认的工具写入走独立分支')
 
   // ---- 反证夹具：把「探测一回来就推水印」放回去，判据必须逮住 ----
   // 收口后的代码分住两处：调用方 issueList.ts + 规则与状态 src/refresh/rooms/host/issue-index-scan.js，两份一起扫。

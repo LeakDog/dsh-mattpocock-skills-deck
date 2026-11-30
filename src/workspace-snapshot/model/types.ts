@@ -186,6 +186,8 @@ export interface ListIssue {
   effortId: string
   key: string
   row: IssueRowValue
+  /** 仅首屏回放请求容器正文时返回；没有取过正文时省略。 */
+  containerBody?: string
   labels: SnapshotLabel[]
   assignees: SnapshotActor[]
   parents: string[]
@@ -241,6 +243,7 @@ export interface SnapshotCounts {
 export interface ListQuery {
   state?: 'open' | 'closed' | 'all'
   limit?: number
+  includeContainerBodies?: boolean
 }
 
 /**

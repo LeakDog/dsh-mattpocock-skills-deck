@@ -301,15 +301,15 @@ const cardIds = (html: string) => (html.match(/id="m2-default-100-(\d+)"/g) || [
   check(html.indexOf('子票 201（降级）') >= 0, 'E7 本次回的新内容（改过的标题）按增量合并进来')
 }
 
-// ---- F 负例：绕过宿主归一，首帧就画不出关系与计数（本票修的那一段真的在起作用） ----
+// ---- F 库回放：没有宿主预计算的计数时，首帧仍能从阻塞者引用画出关系 ----
 {
   const rawMap = mapOf(rawSnapshot)
-  check(!rawMap.stats, 'F1 反例：未经宿主归一的快照行没有容器计数', rawMap.stats)
+  check(!rawMap.stats, 'F1 未经宿主归一的快照行没有预计算的容器计数', rawMap.stats)
   const rawHtml = renderPage(rawSnapshot, '100', null)
   check(blockedCountText(rawHtml) === trFn('map.grpBlocked', { n: 1 }),
-    'F2 反例：原始行的阻塞者是对象、读不出编号，首帧只能按安全侧兜底算被挡（#1768 之后不再默认算可接）', blockedCountText(rawHtml))
-  check(rawHtml.indexOf('data-log="card.blockedSeal"') >= 0 && rawHtml.indexOf('被 #301 阻塞') < 0,
-    'F3 反例：原始行画不出「被 #301 阻塞」——归一化补上的编号与引用态才是关系可画的原因', rawHtml.indexOf('被 #301 阻塞'))
+    'F2 首帧能从阻塞者引用算出被阻塞票数', blockedCountText(rawHtml))
+  check(rawHtml.includes('data-log="card.blockedSeal"') && rawHtml.includes('被 #301 阻塞'),
+    'F3 库回放直接绘出「被 #301 阻塞」')
 }
 
 // ---- J 跨容器阻塞者首帧真投影（#1768）：阻塞者不在本图，按引用态判并被卡片画出来 ----

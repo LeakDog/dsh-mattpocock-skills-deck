@@ -329,12 +329,15 @@ declare const isEnabled: any; declare const deckPromptFiltered: any; declare con
     // 渲染钩子：拉取计划单 → 执行 → 回报（防重入；host 无单时零开销）
     // #266 追加：tracked 终局清理 —— 已终局（锁定/编号落定）且会话已不存在于 DSH 列表的
     //   受踪账目经 wf.cancelNewSessionWatcher 注销（防账目堆积；未终局项绝不误删）。
-    export function namingGuardianKick(): any {
+    let namingPlanReadyWhileBusy = false
+    export function namingGuardianKick(planReady?: boolean): any {
       if (typeof host === 'undefined' || typeof host.call !== 'function') return
-      if (_namingPullBusy) return
+      if (_namingPullBusy) {
+        if (planReady) namingPlanReadyWhileBusy = true
+        return
+      }
       _namingPullBusy = true
       host.call('wf.namingPlan', {}).then(function (res: any): any {
-        _namingPullBusy = false
         if (!res || !res.ok || !Array.isArray(res.orders)) { try { log('warn', 'host.call.fail', { method: 'wf.namingPlan', kind: 'naming-plan', errorHash: dswsLogHash(dswsLogTrunc('plan-not-ok', 120, 'error')) }) } catch (eL) {}; return }
         for (let i = 0; i < res.orders.length; i++) executeNamingOrder(res.orders[i])
         // #267：定败清单 → 只读协商化解 + 落共享 store（面板级横幅；化解即自动撤下）
@@ -357,7 +360,10 @@ declare const isEnabled: any; declare const deckPromptFiltered: any; declare con
             }
           }
         } catch (eClean) {}
-      }).catch(function (e: any): void { try { log('warn', 'host.call.fail', { method: 'wf.namingPlan', kind: 'naming-plan', errorHash: dswsLogHash(dswsLogTrunc(String((e && e.message) || e), 120, 'error')) }) } catch (eL) {}; _namingPullBusy = false })
+      }).catch(function (e: any): void { try { log('warn', 'host.call.fail', { method: 'wf.namingPlan', kind: 'naming-plan', errorHash: dswsLogHash(dswsLogTrunc(String((e && e.message) || e), 120, 'error')) }) } catch (eL) {} }).finally(function (): void {
+        _namingPullBusy = false
+        if (namingPlanReadyWhileBusy) { namingPlanReadyWhileBusy = false; namingGuardianKick() }
+      })
     }
     // #709（T5）：命名守护的客户端拉询改事件驱动 —— 从前那条 5 秒自续轮询（NAMING_POLL_MS + tick）
     // 整体退役，客户端侧不再有任何自续定时器。
@@ -367,7 +373,7 @@ declare const isEnabled: any; declare const deckPromptFiltered: any; declare con
     export function namingGuardianEvent(why: any): any {
       const reason = String(why || 'event')
       try { if (isEnabled('debug')) log('debug', 'naming.guard.event', { reason: reason }) } catch (eL) {}
-      namingGuardianKick()
+      namingGuardianKick(reason === 'naming-plan-ready')
     }
     // 随 apply 启动。注意这里**不启动任何循环**：只把上一代 apply（旧版本）万一留下的轮询清掉，
     // 然后做一次拉取（等价于「刚切进这个工作区」那一次）。

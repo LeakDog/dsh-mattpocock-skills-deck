@@ -188,6 +188,21 @@ function has(obj: any, field: string): boolean {
     'C7 新加进来的行都进重画名单', merged.redrawn)
 }
 
+// 清单与容器详情同读一份快照：从空库收到建图写入后，两边都要能看到地图和子票。
+{
+  const before = { ok: true, maps: [], issues: [], thinTickets: [] }
+  const map = listRow('16', { row: { type: 'map', title: '新地图' }, placement: { place: 'map' } })
+  const child = listRow('17', { row: { title: '新子票' }, placement: { place: 'child', containerEffortId: '', containerKey: '16' } })
+  const options = { idOf: idOf, rowFieldsOf: snapshotRowFieldsOf }
+  const { snapshot } = applySnapshotChangeSet(before, [child, map], [], options)!
+  check(snapshot.issues.map((row: any) => row.key).join(',') === '16,17' && snapshot.maps[0].tickets[0].key === '17',
+    '同批子票即使在地图前返回，也同时进入主清单与地图详情', snapshot)
+  const renamed = listRow('16', { row: { type: 'map', title: '改名后的地图' }, placement: { place: 'map' } })
+  const replay = applySnapshotChangeSet(snapshot, [renamed, child], [], options)!.snapshot
+  check(replay.issues.map((row: any) => row.key).join(',') === '16,17' && replay.issues[0].title === replay.maps[0].title,
+    '重放变化不会重复增加清单行，两个入口展示同一份标题', replay)
+}
+
 // ---------------------------------------------------------------------------
 // C8 不知道的组并进已有行时，不抹掉已知值
 // ---------------------------------------------------------------------------

@@ -16,7 +16,9 @@
 // 回包里的工作区键是归一到工作区根之后的路径（客户端按 wsKeyOf 分桶的那把钥匙），不是短散列：
 // 散列在客户端算不出同一份（客户端手里是所选目录，宿主这边锚过根），换后端或换子目录时会认错桶。
 import type { RepositoryRef } from '../../../tracker/contract/entities.js'
+import { parseMapBody, parseSpecBody } from '../../../tracker/body-parse.js'
 import { resolveRepoRefForCwd } from '../../../tracker/session/repo-ref.js'
+import type { ChangeSetChangedRow } from '../../../workspace-snapshot/contract/types.js'
 import {
   SNAPSHOT_CHANGES_MAX_AGE_MS,
   SNAPSHOT_CHANGES_MAX_ROWS,
@@ -241,7 +243,14 @@ export function createSnapshotReadChannels(deps: SnapshotReadChannelsDeps): {
       }
       reply = Object.assign(head, {
         full: false,
-        changed: Array.isArray(result.changes) ? result.changes : [],
+        changed: Array.isArray(result.changes) ? result.changes.map((item: ChangeSetChangedRow) => {
+          if (typeof item.containerBody !== 'string') return item
+          const { containerBody, ...row } = item
+          const profile = row.row.type === 'spec'
+            ? { sections: parseSpecBody(containerBody) }
+            : parseMapBody(containerBody)
+          return { ...row, containerProfile: profile }
+        }) : [],
         missing: Array.isArray(result.missing) ? result.missing : [],
       })
       if (counts && typeof counts === 'object') reply.counts = counts

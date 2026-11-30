@@ -256,9 +256,14 @@ function inspectWritableDatabase(
   const db = openDatabase(dbPath, false)
   let journalMode = 'unknown'
   try {
+    // 另一进程可能正写刚重建好的库。先给 SQLite 等锁的机会，不能把忙当成坏库再删一次。
+    db.exec('PRAGMA busy_timeout = 5000')
     quickCheckDatabase(db)
   } catch (error) {
     closeDatabase(db)
+    const sqliteCode = (error as { errcode?: number } | null)?.errcode
+    // SQLite 原生错误只有 SQLITE_CORRUPT (11) 和 SQLITE_NOTADB (26) 能证明库不完整。
+    if (sqliteCode !== undefined && ![11, 26].includes(sqliteCode & 0xff)) throw error
     return { ok: false, need: { reason: 'corrupt', detail: describeError(error) || '', stage: 'quick-check' } }
   }
 

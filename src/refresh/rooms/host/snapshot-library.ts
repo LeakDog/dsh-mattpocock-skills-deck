@@ -285,7 +285,7 @@ export async function readSnapshotReplay(input: SnapshotReplayInput): Promise<Sn
   let projection: ListProjection
   const projectionStartedAt = Date.now()
   try {
-    projection = handle.readList({ state: 'all' })
+    projection = handle.readList({ state: 'all', includeContainerBodies: true })
   } catch (e) {
     return null
   }

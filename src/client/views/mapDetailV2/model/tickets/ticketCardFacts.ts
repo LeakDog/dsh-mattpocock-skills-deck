@@ -163,12 +163,12 @@ function rowStateOf(row: MapTicketRow): 'open' | 'closed' | 'unknown' {
   return text(row && row.state).trim().toUpperCase() === 'OPEN' ? 'open' : 'unknown'
 }
 
-/** 阻塞者编号列表：数字与字符串都读，统一成规范键（'01' 与 '1' 是同一张票）。 */
+/** 按需取数的编号与快照库的引用都归成同一个键，不能把引用对象直接显示成票号。 */
 function blockerNumbersOf(row: MapTicketRow): string[] {
   const out: string[] = []
   const list = row && Array.isArray(row.blockedBy) ? row.blockedBy : []
   for (const raw of list) {
-    const key = numberKeyOf(raw)
+    const key = numberKeyOf(raw && typeof raw === 'object' ? raw.key ?? raw.number : raw)
     if (key) out.push(key)
   }
   return out
@@ -319,9 +319,13 @@ export function ticketFactsContextOf(rows: MapTicketRow[], env: TicketFactsEnv):
 
   // 引用态索引：只记明确读到的 OPEN / CLOSED；同号冲突「开优先」（宁可多算挡着）。
   for (const row of rows) {
-    const refs = row && Array.isArray(row.blockedByRefs) ? row.blockedByRefs : []
+    const refs = [
+      ...(Array.isArray(row?.blockedByRefs) ? row.blockedByRefs : []),
+      ...(Array.isArray(row?.blockedBy) ? row.blockedBy : []),
+    ]
     for (const ref of refs) {
-      const key = numberKeyOf(ref && ref.key)
+      if (!ref || typeof ref !== 'object') continue
+      const key = numberKeyOf(ref.key ?? ref.number)
       if (!key) continue
       const state = text(ref && ref.state).trim().toUpperCase()
       if (state === 'OPEN') blockerStates[key] = 'open'

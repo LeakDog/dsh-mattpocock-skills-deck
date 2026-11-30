@@ -46,6 +46,8 @@ import {
 import { createSnapshotReadChannels } from '../src/refresh/rooms/host/snapshot-read-channels.ts'
 import { createSessionSnapshot } from '../src/refresh/rooms/host/session-snapshot-cache.ts'
 import { createProbeHandler } from '../src/refresh/rooms/host/probe-handler.ts'
+import { applySnapshotChangeSet } from '../src/refresh/rooms/client/snapshot-change-merge.ts'
+import { snapshotRowFieldsOf } from '../src/shared/snapshot-row-fields.ts'
 import { snapshotFieldViolations } from '../src/host/snapshotEnvelope.ts'
 import { snapshotVersionReadoutOf } from '../src/client/views/shared/truthLines.ts'
 import { SNAPSHOT_CHANGES_MAX_AGE_MS, SNAPSHOT_CHANGES_MAX_ROWS } from '../src/shared/time-config/src/values.js'
@@ -357,6 +359,32 @@ async function main(): Promise<void> {
     check(hostSrc.indexOf("'wf.snapshotVersion'") >= 0 && hostSrc.indexOf("'wf.snapshotChanges'") >= 0
       && hostSrc.indexOf('snapshot-read-channels.js') >= 0,
       'G9 宿主入口注册了这两条电话，并把它们接进同一个读口模块')
+
+    // 从真实库变化集还原新容器，档案区应和完整快照一样有已知的正文区块。
+    withHandle(tempRoot, (handle) => {
+      writeRows(handle, [
+        { ...issueOf('901', '新地图'), type: 'map', body: '## Destination\n\n地图目的' },
+        { ...issueOf('902', '新规格'), type: 'spec', body: '## Problem Statement\n\n规格问题' },
+        { ...issueOf('903', '前置工单'), parentKey: '901' },
+        { ...issueOf('904', '被阻塞工单'), parentKey: '901', blockedBy: [{ key: '903' }] },
+      ])
+      const notExpressed = { known: false, value: null, reason: 'not-expressed' } as const
+      writeRows(handle, [
+        { ...issueOf('904', '被阻塞工单'), fieldStates: { parents: notExpressed, dependencies: notExpressed } },
+      ])
+    })
+    const containers = await phone.handleSnapshotChanges({ cwd: tempRoot, sinceVersion: liveVersion.version })
+    const merged = applySnapshotChangeSet(snap, containers.changed, containers.missing, {
+      idOf: (row) => row.effortId + '\u0000' + row.key,
+      rowFieldsOf: snapshotRowFieldsOf,
+    })
+    check(merged?.snapshot.maps.find((row: any) => row.key === '901')?.destination === '地图目的',
+      '增量更新后的新地图显示已知目的')
+    check(merged?.snapshot.maps.find((row: any) => row.key === '902')?.sections?.problem === '规格问题',
+      '增量更新后的新规格显示已知问题陈述')
+    const child = merged?.snapshot.maps.find((row: any) => row.key === '901')?.tickets.find((row: any) => row.key === '904')
+    check(child?.parentKey === '901' && child?.blockedBy?.[0]?.key === '903',
+      '不含关系的列表读取不能把已确认的父票和阻塞关系从增量投影里抹掉')
   } finally {
     closeSnapshotLibraries()
     rmSync(tempRoot, { recursive: true, force: true })
