@@ -112,7 +112,7 @@ export     const SettingsPage = (props: { sessionId?: unknown; settingsHeader?: 
           h('a', { className: 'dsws-hov', 'data-press': 'icon', 'data-log': 'settings.version', href: DSW_REPO_URL, target: '_blank', rel: 'noreferrer', style: { fontSize: 11, color: 'var(--dsw-alias-label-caption,#8b8b95)', textDecoration: 'none' } }, (typeof DSW_VERSION === 'string' ? DSW_VERSION.replace(/^v/, '') : '')),
         ]),
         h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } }, [
-          h(UpdateEntryHost, { key: 'update' }),
+          nativeHeader ? null : h(UpdateEntryHost, { key: 'update' }),
           h(DeckHeaderActions, { key: 'actions', size: 16 }),
         ]),
       ])

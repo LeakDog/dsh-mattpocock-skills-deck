@@ -175,7 +175,7 @@ const statChecks = function (src, tag) {
   // 期望 4：点击事件契约
   //   这四条都改成「类名表里含这一项」的匹配（clsWith）：#1335 给这些控件挂了悬停类，类名表多一个词。
   //   onClick 与它要认的那次调用之间仍不许跨过对象结尾（[^}]*），判据强度没有放松。
-  ok('capsule onClick → openPanel(s)', new RegExp(clsWith('dsws-capsule') + '[^}]*onClick:\\s*function\\s*\\(\\)\\s*\\{\\s*openPanel\\(s\\)').test(src))
+  ok('DSH 胶囊空白点击打开面板；OpenCode 只响应独立胶囊', new RegExp(clsWith('dsws-capsule') + '[^}]*onClick:\\s*inComposer\\s*\\?\\s*(?:undefined|void 0)\\s*:\\s*function\\s*\\(\\)\\s*\\{\\s*openPanel\\(s\\)').test(src))
   ok('capsule-word onClick → togglePanel(s) + stopPropagation', new RegExp(clsWith('dsws-capsule-word') + '[^}]*onClick:[^}]*togglePanel\\(s\\)').test(src) && new RegExp(clsWith('dsws-capsule-word') + '[^}]*e\\.stopPropagation').test(src))
   ok('seg onClick → e.stopPropagation + onGo()', new RegExp(clsWith('dsws-seg') + '[^}]*e\\.stopPropagation').test(src) && new RegExp(clsWith('dsws-seg') + '[^}]*onGo\\(\\)').test(src))
   ok('timebtn onClick → e.stopPropagation + refreshAll(s)', new RegExp(clsWith('dsws-timebtn') + '[^}]*e\\.stopPropagation').test(src) && new RegExp(clsWith('dsws-timebtn') + '[^}]*refreshAll\\(s\\)').test(src))
@@ -265,7 +265,7 @@ const domSimCheck = function (src, tag) {
   }
   // #1251：esbuild 把这些行内处理函数拆成多行并在语句末补分号（`onClick: function() {\n openPanel(s);\n }`），
   // 所以取出处理体时允许「语句末分号 + 换行」；两边仍要求同一个处理函数里出现同样的语句，判据强度不变。
-  const capBody = findHandler(/onClick:\s*function\s*\(\)\s*\{\s*(openPanel\(s\))\s*;?\s*\}/)
+  const capBody = findHandler(/onClick:\s*inComposer\s*\?\s*(?:undefined|void 0)\s*:\s*function\s*\(\)\s*\{\s*(openPanel\(s\))\s*;?\s*\}/)
   const cwBody = findHandler(/onClick:\s*function\s*\(e\)\s*\{\s*(e\.stopPropagation\(\);\s*togglePanel\(s\))\s*;?\s*\}/)
   const segBody = findHandler(/onClick:\s*function\s*\(e\)\s*\{\s*(e\.stopPropagation\(\);\s*onGo\(\))\s*;?\s*\}/)
   const tbBody = findHandler(/onClick:\s*function\s*\(e\)\s*\{\s*(e\.stopPropagation\(\);\s*refreshAll\(s\))\s*;?\s*\}/)

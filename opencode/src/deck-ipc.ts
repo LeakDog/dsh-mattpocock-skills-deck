@@ -9,6 +9,9 @@ export const DeckIpc = Ipc.define({
       input: Schema.Struct({ endpoint: Schema.String, payload: Schema.optional(Schema.Unknown) }),
       output: Schema.Unknown,
     },
+    checkForkUpdate: {
+      output: Schema.Literals(['current', 'available', 'local-ahead', 'diverged', 'unknown-build']),
+    },
   },
   events: { namingChanged: Schema.Null },
 })

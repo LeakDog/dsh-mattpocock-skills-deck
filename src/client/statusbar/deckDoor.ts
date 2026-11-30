@@ -113,9 +113,9 @@ const deckDoorFollowCard = function (h: any, st: any, opts: any): any {
     const o: any = opts || {}
     const close = function (): void { try { if (typeof o.onCancel === 'function') o.onCancel() } catch (e) {} }
     const confirm = function (): void { try { if (typeof o.onConfirm === 'function') o.onConfirm() } catch (e) {} }
-    const placed: any = deckDoorPlace(st, o.anchorKey, o.viewportKey, 0)
+    const placed: any = o.inline ? null : deckDoorPlace(st, o.anchorKey, o.viewportKey, 0)
     const effW = (placed && typeof placed.effectiveMaxWidth === 'number' && placed.effectiveMaxWidth > 0) ? placed.effectiveMaxWidth : DECK_DOOR_TIP_WIDTH
-    const cardStyle: any = { position: 'fixed', background: 'var(--dsw-alias-bg-layer-2,#16181d)', border: '1px solid var(--dsw-alias-border-l1,#2a2d35)', borderRadius: 12, padding: 16, width: '100%', maxWidth: effW, boxShadow: '0 8px 30px rgba(0,0,0,.45)', boxSizing: 'border-box' }
+    const cardStyle: any = { position: o.inline ? 'relative' : 'fixed', background: 'var(--dsw-alias-bg-layer-2,#16181d)', border: '1px solid var(--dsw-alias-border-l1,#2a2d35)', borderRadius: 12, padding: 16, width: '100%', maxWidth: effW, boxShadow: '0 8px 30px rgba(0,0,0,.45)', boxSizing: 'border-box' }
     try { if (placed && typeof placed.x === 'number' && typeof placed.y === 'number') { cardStyle.left = placed.x; cardStyle.top = placed.y } } catch (eXY) {}
     const onKey = function (e: any): void {
       try {
@@ -125,7 +125,7 @@ const deckDoorFollowCard = function (h: any, st: any, opts: any): any {
     }
     let failOn = false
     try { failOn = !!st[o.failKey] } catch (eF) {}
-    const card = h('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': tr(o.titleKey), ref: deckDoorCorrectRef(st, o.anchorKey, o.viewportKey), style: cardStyle }, [
+    const card = h('div', { role: 'dialog', 'aria-modal': o.inline ? undefined : 'true', 'aria-label': tr(o.titleKey), ref: o.inline ? undefined : deckDoorCorrectRef(st, o.anchorKey, o.viewportKey), style: cardStyle }, [
       h('div', { style: { fontSize: 14, fontWeight: 700, marginBottom: 6 } }, tr(o.titleKey)),
       h('div', { style: { fontSize: 12, color: '#9a9aa5', marginBottom: 12, lineHeight: 1.6 } }, tr(o.bodyKey)),
       failOn ? h('div', { style: { fontSize: 12, color: '#f87171', marginBottom: 8, lineHeight: 1.5 } }, tr(o.failTextKey)) : null,
@@ -134,6 +134,8 @@ const deckDoorFollowCard = function (h: any, st: any, opts: any): any {
         h('button', { className: 'dsws-btn dsws-hov', 'data-press': 'button', 'data-log': o.confirmLog, autoFocus: true, onClick: function (e: any) { e.stopPropagation(); confirm() }, style: { fontSize: 12 } }, tr(o.okKey)),
       ]),
     ])
+    // OpenCode 的重新开启卡片放在工具箱内，不使用 DSH 的视口坐标和遮罩。
+    if (o.inline) return h('div', { onKeyDown: onKey, style: { maxWidth: '100%', minWidth: 0, flexShrink: 0 } }, [card])
     return h('div', { onClick: function (e: any) { if (e.target === e.currentTarget) close() }, onKeyDown: onKey, 'data-press': 'other', 'data-log': o.backdropLog, style: { position: 'fixed', inset: 0, zIndex: 30, background: 'transparent' } }, [card])
   } catch (e) { return null }
 }
@@ -260,16 +262,17 @@ export const deckDoorCloseConfirmEl = function (h: any, st: any): any {
 // 写明会开启哪三处。状态放在 st.deckDoorConfirm（会话状态，不落盘）；确认与取消口径与关那边对称。
 // 确认 = 三处一起恢复（deck 工具箱开、胶囊显示、右侧面板也重新打开）；取消 = 只收起浮层、一个开关都不写。
 // 写设置文件那条路接不下时浮层不收，原地提示没打开、请再试一次。
-export const deckDoorConfirmEl = function (h: any, st: any): any {
+const deckDoorReopenCancel = function (st: any): void {
+  st.deckDoorConfirm = false
+  st.deckDoorConfirmFail = false
+  st.deckDoorConfirmAnchor = null
+  st.deckDoorConfirmViewport = null
+  emit(st)
+}
+
+export const deckDoorConfirmEl = function (h: any, st: any, inline?: boolean): any {
   try {
     if (!st || st.deckDoorConfirm !== true) return null
-    const cancel = function (): void {
-      try { st.deckDoorConfirm = false } catch (e1) {}
-      try { st.deckDoorConfirmFail = false } catch (e2) {}
-      try { st.deckDoorConfirmAnchor = null } catch (e3) {}
-      try { st.deckDoorConfirmViewport = null } catch (e4) {}
-      try { emit(st) } catch (e5) {}
-    }
     // 确认三处一起恢复的顺序必须「先写 deckTools、再开面板」：router.openPanel 会按 deck 状态拦，反了会被自己的闸门挡住。
     // 任一开关没写进去（返回非 true）都不许假装成功：浮层不收并竖起失败提示，由用户再点一次（幂等，可重入）。
     const confirm = function (): void {
@@ -291,6 +294,7 @@ export const deckDoorConfirmEl = function (h: any, st: any): any {
       try { emit(st) } catch (e7) {}
     }
     return deckDoorFollowCard(h, st, {
+      inline,
       titleKey: 'banner.deckReopenTitle',
       bodyKey: 'banner.deckReopenBody',
       okKey: 'banner.deckReopenOk',
@@ -303,7 +307,20 @@ export const deckDoorConfirmEl = function (h: any, st: any): any {
       anchorKey: 'deckDoorConfirmAnchor',
       viewportKey: 'deckDoorConfirmViewport',
       onConfirm: confirm,
-      onCancel: cancel,
+      onCancel: function (): void { deckDoorReopenCancel(st) },
     })
   } catch (e) { return null }
+}
+
+// OpenCode 工具箱收起或切换会话时取消重新开启；关闭确认只保留在 DSH。
+export const useDeckDoorConfirmations = function (h: any, st: any, expanded?: boolean): any[] {
+  React.useLayoutEffect(function () {
+    if (!expanded) return
+    return function () {
+      if (st.deckDoorConfirm) deckDoorReopenCancel(st)
+    }
+  }, [st, expanded])
+  if (expanded === false) return []
+  if (expanded) return [deckDoorConfirmEl(h, st, true)]
+  return [deckDoorConfirmEl(h, st), deckDoorCloseConfirmEl(h, st)]
 }

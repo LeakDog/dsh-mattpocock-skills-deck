@@ -41,8 +41,9 @@ declare function hydrateFromCache(...args: any[]): any;
 declare function Ic(props?: any): any;
 declare function Icon(...args: any[]): any;
 declare function injectFixate(...args: any[]): any;
-declare function isBackendUnavailable(...args: any[]): any;
 declare function isDeckCapsuleFolded(...args: any[]): any;
+declare function isDeckClosed(cwd: unknown): boolean;
+declare function isWorkspaceUnopened(cwd: unknown): boolean;
 declare function isEnabled(...args: any[]): any;
 declare function loadChain(...args: any[]): any;
 declare function loadSnapshot(...args: any[]): any;
@@ -50,7 +51,6 @@ declare function loadSnapshot(...args: any[]): any;
 declare function loadOwnWorkRoute(...args: any[]): any;
 declare function newBugWayfinderText(...args: any[]): any;
 declare function newSessionTitleNew(...args: any[]): any;
-declare function newWayfinderText(...args: any[]): any;
 declare function num(...args: any[]): any;
 declare function openPanel(...args: any[]): any;
 declare function openTextInNewSession(...args: any[]): any;
@@ -63,7 +63,7 @@ declare function runGuideMissing(...args: any[]): any;
 declare function runGuideRecheck(...args: any[]): any;
 declare function scheduleStatusClose(...args: any[]): any;
 declare function seg(...args: any[]): any;
-declare function deckDoorCapsuleTail(...args: any[]): any; declare function deckDoorExpand(...args: any[]): any; declare function deckDoorFold(...args: any[]): any; declare function deckDoorConfirmEl(...args: any[]): any; declare function deckDoorCloseConfirmEl(...args: any[]): any;
+declare function deckDoorCapsuleTail(...args: any[]): any; declare function deckDoorExpand(...args: any[]): any; declare function deckDoorFold(...args: any[]): any; declare function useDeckDoorConfirmations(...args: any[]): any[];
 declare function showStatusBugMenu(...args: any[]): any;
 declare function showStatusTakeMenu(...args: any[]): any;
 declare function snapFresh(...args: any[]): any;
@@ -159,10 +159,9 @@ export const StatusBar = (props: any) => {
     //   跨会话覆盖与抢消费天然消失，无需目标编号门。
     if (s.incomingDraft) {
       consumedDraftRef.current = props.sessionId
-      const text = s.incomingDraft
+      let draftText = s.incomingDraft
       s.incomingDraft = null
-      var draftText = text
-      try { if (typeof withTrailingNewline === 'function') draftText = withTrailingNewline(text) } catch (eNl) {}
+      try { if (typeof withTrailingNewline === 'function') draftText = withTrailingNewline(draftText) } catch (eNl) {}
       props.inputActions.setDraft(draftText)
       try { if (typeof ensureInjectFocusAtEnd === 'function') ensureInjectFocusAtEnd() } catch (eFocus) {}
     }
@@ -222,7 +221,6 @@ export const StatusBar = (props: any) => {
   const backendCloseRef = React.useRef(null)
   // 状态栏悬浮菜单定位与开关已搬 StatusMenus.js（B1 #460，纯结构；同闭包拼回直调）。
   // 以后改悬浮菜单跟随定位与开关的人改 StatusMenus.js，本处只留转调包装。
-  const clearClose = function(ref: any){ clearStatusClose(ref) }
   const scheduleClose = function(ref: any, fn: any){ scheduleStatusClose(ref, fn) }
   const closeBugMenu = function(){ closeStatusBugMenu(s, bugCloseRef) }
   const showBugMenu = function(){ showStatusBugMenu(s, bugAnchorRef, bugCloseRef) }
@@ -233,7 +231,10 @@ export const StatusBar = (props: any) => {
   // 胶囊阶梯机（#725）：判据在 statusbar/capFold.js，机器在 statusbar/capFoldMachine.js，这里只留接线。
   //   这两张表（每一段完整那串字 / 机器上一次写下的那串字）必须跨调用带着走，所以挂在 ref 上。
   // 横幅收起态的判定放在折叠接线之前：下面那条挂观察器的副作用依赖它（展开时重挂），放后面会报先用后声明。
-  const deckFolded = isDeckCapsuleFolded(s.cwd)
+  const inComposer = props.composerExpanded !== undefined
+  const deckFolded = inComposer ? !props.composerExpanded || isDeckClosed(s.cwd) : isDeckCapsuleFolded(s.cwd)
+  const deckClosed = props.onDeckClosedChange && s.cwd && !isWorkspaceUnopened(s.cwd) ? isDeckClosed(s.cwd) : undefined
+  React.useEffect(function () { props.onDeckClosedChange?.(deckClosed) }, [s.cwd, deckClosed, props.onDeckClosedChange])
   const foldKeep = React.useRef({ full: {}, written: {} })
   // #725 真机回归补的一条：观察器盯的是**元素**，而胶囊这个元素是会换代的（功能区先收起、再展开时
   //   React 会新造一个；旧那个已经被摘下来，它的尺寸从此不会再变、观察器也就再不会响）。于是
@@ -243,7 +244,7 @@ export const StatusBar = (props: any) => {
   const scheduleFold = function () { capFoldScheduleFold(foldKeep.current, applyFold) } // 926 同帧合并：四路触发进队列，同帧只真跑一次（实现见机器；挂载首跑仍同步）。
   const applyFold = function () {
     const cap = foldRef.current
-    if (cap) runCapFold(cap, foldKeep.current)
+    if (cap && !inComposer) runCapFold(cap, foldKeep.current)
     // #776 只加日志不改行为：记下胶囊与父容器的宽度（列宽联动单向收敛的证据）。
     //   按需级，先判开关；只在变化时记，不采样（宽度不变的提交不落行）。
     //   门禁要求调试级调用与是否开启判断同行（先判开关再组装字段，关着不读尺寸），所以下面三行是单行式。
@@ -303,7 +304,8 @@ export const StatusBar = (props: any) => {
   // #1363：判定、原因代号与日志要用的标识一次取齐（guideBannerDiagnosis 是 guideBannerStep 的带判据版本；
   //   老入口还在，这里优先新入口）。这个文件有 350 有效行上限，判定细节与散列都在 bannerChain 那一份，这里只拿结果。
   const _bannerDiag: any = (typeof guideBannerDiagnosis === 'function') ? guideBannerDiagnosis(s, _gateActive || _backendUndecided) : { step: guideBannerStep(s, _gateActive || _backendUndecided), reason: '', stepId: '', backendId: '', steps: 0, wsHash: '', sidHash: '', meta: null, key: '' }
-  const bannerStep = _bannerDiag.step, _bannerMetaLog = _bannerDiag.meta, _bannerLogKey = _bannerDiag.key
+  // OpenCode 在侧栏内选择后端，输入框上方只保留工具入口。
+  const bannerStep = inComposer && _bannerDiag.step?.id === 'selection:backendSelected' ? null : _bannerDiag.step, _bannerMetaLog = _bannerDiag.meta, _bannerLogKey = _bannerDiag.key
   // #891/#995/#916/#917 复核：几张口口相传的票子都卡在「黄条该消失时没消失」「本不该出现的黄条出现了」，
   //   而今天没有任何一行日志记「横幅什么时候出现、出现的是哪一条、挂了多久才消失」。这里按边沿触发补一行常驻
   //   info（只在步骤或文案变化时写）：出现记 shown、消失记 cleared，ageMs 是上一条挂了多久。字段只有短枚举与
@@ -327,12 +329,12 @@ export const StatusBar = (props: any) => {
     } catch (e) {}
   }, [_bannerLogKey])
   // #422 · 收起整个功能区：横幅上的叉收起横幅与胶囊状态栏（打破胶囊永不隐藏旧规）；默认收起，用户点过展开才展开，按工作区记住（判定见上面折叠接线之前）。
-  const foldBanner = function () { try { deckDoorFold(s) } catch (e) {} }
+  const foldBanner = function () { try { if (props.onCapsuleCollapse) props.onCapsuleCollapse(); else deckDoorFold(s) } catch (e) {} }
   // #1655：展开键本体一并传进门逻辑留锚，跟随浮层按这颗键的矩形定位。
   const expandBanner = function (e: any) { try { deckDoorExpand(s, e && e.currentTarget) } catch (e2) {} }
   // 收放按钮：胶囊最右侧的“∨”图标（无文字，技能入口之后）；收起态为带文字的小按钮（悬停与无障碍文案保留全称）。
   // key 必填：这颗「∨」与右边那颗红色「X」拼成同一个数组交给胶囊，React 对数组里的每个元素都要求稳定 key（缺了会报错、门禁会红）。
-  const capsuleToggle = h(Tip, { key: 'deckFoldToggle', content: tr('banner.foldDeck') }, h('span', { className: 'dsws-fold-toggle', onClick: function (e: any) { e.stopPropagation(); foldBanner() }, 'aria-label': tr('banner.foldDeck'),
+  const capsuleToggle = h(Tip, { key: 'deckFoldToggle', content: tr('banner.foldDeck') }, h(inComposer ? 'button' : 'span', { className: 'dsws-fold-toggle', onClick: function (e: any) { e.stopPropagation(); foldBanner() }, 'aria-label': tr('banner.foldDeck'),
     // 接线（#1335 界面反馈）：收起整块功能区的叉是纯图标控件，只接按压压暗，不加悬停类，
     // 免得小图标按下时下沉一像素看着像错位；日志标识与胶囊本体那条分开。
     'data-press': 'icon',
@@ -355,6 +357,7 @@ export const StatusBar = (props: any) => {
   //   SetupLayoutCard），所以本文件里原先挂在黄条下面的那份卡整份删掉 —— 一个座位上只留一处渲染，
   //   卡因此与「当前有没有横幅」「功能区收没收起」都不再相干，而它在「已初始化 + 切后端」那条路上也画得出来。
   const modalSeat = (typeof FormModalSeat === 'function') ? h(FormModalSeat, { st: s }) : null
+  const doorConfirmations = useDeckDoorConfirmations(h, s, props.composerExpanded)
   if (deckFolded) {
     // 收起态：整个功能区只剩这一颗细小灰字按钮（点即恢复横幅与状态栏；设置页工作区行是另一条恢复路径）。
     // 2026-09-21 按维护者要求还原：2026-09-20 那两轮一度把它画成「有底色、有描边、12px 粗体、带面板图标」的按钮，
@@ -373,7 +376,7 @@ export const StatusBar = (props: any) => {
         Ic({ n: 'chev-up', size: 10 }),
         h('span', null, tr('banner.expandDeck')),
       ])),
-      modalSeat, deckDoorConfirmEl(h, s), deckDoorCloseConfirmEl(h, s), h(SuggestStreamMount, { sid: sid, cwd: s.cwd, hasStatusBar: props.hasStatusBar }), h(ShownAttentionMount, { sid: sid }),
+      modalSeat, ...doorConfirmations, h(SuggestStreamMount, { sid: sid, cwd: s.cwd, hasStatusBar: props.hasStatusBar }), h(ShownAttentionMount, { sid: sid }),
     ])
   }
   // #522：调试开关关闭时小灰点不挂载（胶囊里不留空位）；开时常驻；开关切换经已有的日志开关广播刷新各会话界面，此处只读开关不另加广播。
@@ -385,11 +388,11 @@ export const StatusBar = (props: any) => {
   // 2026-10-21 用户要求：整条胶囊自己的焦点/悬停环去掉（「内部胶囊的不用去」）——胶囊是这一片的外框，
   //   鼠标扫到哪里整条外框都亮一圈反而盖住了里面真正能点的那几颗。所以这里不再挂 dsws-hov，
   //   反馈样式里也把 .dsws-capsule 从通用悬停规则和焦点环选择器里排除（里面每颗子控件各自照旧）。
-  const capsule = h('div', { className: 'dsws-capsule', ref: foldRef, onClick: function () { openPanel(s) },
+  const capsule = h('div', { className: 'dsws-capsule', ref: foldRef, onClick: inComposer ? undefined : function () { openPanel(s) },
     'data-press': 'row',
     'data-log': 'status.capsule',
     style: { position: 'relative', width: '100%', boxSizing: 'border-box' } }, [
-    h('span', { className: 'dsws-capsule-word dsws-hov', onClick: function (e: any) { e.stopPropagation(); togglePanel(s) },
+    inComposer ? null : h('span', { className: 'dsws-capsule-word dsws-hov', onClick: function (e: any) { e.stopPropagation(); togglePanel(s) },
       // 接线（#1335 界面反馈）：品牌字这一颗自己会开合面板，跟胶囊空白处的「开面板」不是同一个动作，
       // 所以另接一组标识（status.capsule.word），日志里才分得出点的是哪一个。
       'data-press': 'button',
@@ -399,8 +402,8 @@ export const StatusBar = (props: any) => {
     ]),
     h(SessionChainCapsule, { st: s, sid: sid }), h(SuggestStreamMount, { sid: sid, cwd: s.cwd, hasStatusBar: props.hasStatusBar }), h(ShownAttentionMount, { sid: sid }),
     h('span', { ref: takeAnchorRef, style: { position: 'relative', display: 'inline-flex' }, onMouseEnter: showTakeMenu, onMouseLeave: function () { scheduleClose(takeCloseRef, closeTakeMenu) } }, [
-      h(Tip, { content: tr('nav.takeableTitle') }, seg('target', [h('span', { 'data-fold-priority': 9 }, tr('nav.takeable')), num(String(fr), '2ch')], '#4ade80', function () { s.stateFilter = 'frontier'; s.lblFilters = []; go('list') }, undefined, 'status.seg.takeable')),
-      s.takeMenuOpen ? PortalOverlay({ className: 'dsws-takemenu', onMouseEnter: function () { clearClose(takeCloseRef) }, onMouseLeave: function () { scheduleClose(takeCloseRef, closeTakeMenu) }, onClick: function (e: any) { e.stopPropagation() }, style: { position: 'fixed', left: s.takeMenuPos ? s.takeMenuPos.left : 0, bottom: s.takeMenuPos ? s.takeMenuPos.bottom : 0, padding: 4, zIndex: 2147483000, background: 'var(--dsw-alias-bg-layer-2,#16181d)', border: '1px solid var(--dsw-alias-border-l1,#2a2d35)', borderRadius: 8, boxShadow: '0 8px 30px rgba(0,0,0,.45)' } }, [
+      h(Tip, { content: tr('nav.takeableTitle') }, seg('target', [h('span', { 'data-fold-priority': 9 }, tr('nav.takeable')), num(String(fr), inComposer ? undefined : '2ch')], '#4ade80', function () { s.stateFilter = 'frontier'; s.lblFilters = []; go('list') }, undefined, 'status.seg.takeable')),
+      s.takeMenuOpen ? PortalOverlay({ className: 'dsws-takemenu', onMouseEnter: function () { clearStatusClose(takeCloseRef) }, onMouseLeave: function () { scheduleClose(takeCloseRef, closeTakeMenu) }, onClick: function (e: any) { e.stopPropagation() }, style: { position: 'fixed', left: s.takeMenuPos ? s.takeMenuPos.left : 0, bottom: s.takeMenuPos ? s.takeMenuPos.bottom : 0, padding: 4, zIndex: 2147483000, background: 'var(--dsw-alias-bg-layer-2,#16181d)', border: '1px solid var(--dsw-alias-border-l1,#2a2d35)', borderRadius: 8, boxShadow: '0 8px 30px rgba(0,0,0,.45)' } }, [
         // #1297：悬停菜单里只留一颗「新建需求」——点它弹与面板那一排完全相同的两张卡浮层
         //   （同一份组件、同一套开场白），浮层从下方弹出，位置按这颗菜单项自己的 rect 量。
         h('div', { className: 'dsws-hov', onClick: function (e: any) { e.stopPropagation(); closeTakeMenu(); entryChooserOpen(s, 'statusbar', e && e.currentTarget) },
@@ -415,8 +418,8 @@ export const StatusBar = (props: any) => {
       ]) : null,
     ]),
     h('span', { ref: bugAnchorRef, style: { position: 'relative', display: 'inline-flex' }, onMouseEnter: showBugMenu, onMouseLeave: function () { scheduleClose(bugCloseRef, closeBugMenu) } }, [
-      h(Tip, { content: tr('nav.bugTitle') }, seg('alert', [h('span', { 'data-fold-priority': 10 }, tr('nav.bug')), num(String(bugN), '2ch')], '#f87171', function () { s.stateFilter = 'open'; s.lblFilters = ['bug']; go('list') }, undefined, 'status.seg.bug')),
-      s.bugMenuOpen ? PortalOverlay({ className: 'dsws-bugmenu', onMouseEnter: function () { clearClose(bugCloseRef) }, onMouseLeave: function () { scheduleClose(bugCloseRef, closeBugMenu) }, onClick: function (e: any) { e.stopPropagation() }, style: { position: 'fixed', left: s.bugMenuPos ? s.bugMenuPos.left : 0, bottom: s.bugMenuPos ? s.bugMenuPos.bottom : 0, padding: 4, zIndex: 2147483000, background: 'var(--dsw-alias-bg-layer-2,#16181d)', border: '1px solid var(--dsw-alias-border-l1,#2a2d35)', borderRadius: 8, boxShadow: '0 8px 30px rgba(0,0,0,.45)' } }, [
+      h(Tip, { content: tr('nav.bugTitle') }, seg('alert', [h('span', { 'data-fold-priority': 10 }, tr('nav.bug')), num(String(bugN), inComposer ? undefined : '2ch')], '#f87171', function () { s.stateFilter = 'open'; s.lblFilters = ['bug']; go('list') }, undefined, 'status.seg.bug')),
+      s.bugMenuOpen ? PortalOverlay({ className: 'dsws-bugmenu', onMouseEnter: function () { clearStatusClose(bugCloseRef) }, onMouseLeave: function () { scheduleClose(bugCloseRef, closeBugMenu) }, onClick: function (e: any) { e.stopPropagation() }, style: { position: 'fixed', left: s.bugMenuPos ? s.bugMenuPos.left : 0, bottom: s.bugMenuPos ? s.bugMenuPos.bottom : 0, padding: 4, zIndex: 2147483000, background: 'var(--dsw-alias-bg-layer-2,#16181d)', border: '1px solid var(--dsw-alias-border-l1,#2a2d35)', borderRadius: 8, boxShadow: '0 8px 30px rgba(0,0,0,.45)' } }, [
         h('div', { className: 'dsws-hov', onClick: function (e: any) { e.stopPropagation(); closeBugMenu(); openTextInNewSession(s, newBugWayfinderText(s), newSessionTitleNew('bug')) },
           // 接线（#1335 界面反馈）：悬停菜单里这颗「新建缺陷」是行内文字按钮；
           // 日志标识 status.menu.bug.new。
@@ -428,7 +431,7 @@ export const StatusBar = (props: any) => {
         ]),
       ]) : null,
     ]),
-    h(Tip, { content: tr('nav.triageTitle') }, seg('search', [h('span', { 'data-fold-priority': 11 }, tr('nav.triage')), num(String(triageN), '2ch')], '#f59e0b', function () { s.stateFilter = 'open'; s.lblFilters = ['needs-triage']; go('list') }, undefined, 'status.seg.triage')),
+    h(Tip, { content: tr('nav.triageTitle') }, seg('search', [h('span', { 'data-fold-priority': 11 }, tr('nav.triage')), num(String(triageN), inComposer ? undefined : '2ch')], '#f59e0b', function () { s.stateFilter = 'open'; s.lblFilters = ['needs-triage']; go('list') }, undefined, 'status.seg.triage')),
     h(Tip, { content: tr('nav.fixateTitle') }, seg('note', h('span', { 'data-fold-priority': 7 }, tr('nav.word')), (typeof CONTAINER_ACCENT === 'object' && CONTAINER_ACCENT) ? CONTAINER_ACCENT.map : '', function () { injectFixate(s) }, undefined, 'status.seg.fixate')),
     h('span', { className: 'dsws-split' }, [
       h(Tip, { content: tr('nav.handoffTitle') }, h('span', { className: 'dsws-split-part dsws-hov', onClick: function (e: any) { e.stopPropagation(); doHandoff(s) }, 'aria-label': tr('nav.handoffTitle'),
@@ -457,14 +460,14 @@ export const StatusBar = (props: any) => {
         s.handoffSearching ? h('span', { className: 'dsws-spinner', style: { width: 12, height: 12, borderWidth: 2, boxSizing: 'border-box', display: 'inline-block', verticalAlign: '-2px' } }) : Ic({ n: s.handoffReady ? 'handoff-open' : 'handoff-off', size: 12 }),
       ])),
     ]),
-    h(Tip, { content: tr('nav.envTitle', { n: n < 0 ? '?' : String(n), t: String(envTotal(s)) }) }, seg(n < 0 ? 'alert' : (n === envTotal(s) ? 'check' : 'dot'), [h('span', { 'data-fold-priority': 4 }, tr('nav.env')), h('span', { className: 'dsws-num', 'data-fold-priority': 5 }, envLabel(s))], n < 0 ? '#f87171' : n === envTotal(s) ? '#4ade80' : '#f59e0b', function () { go('checks') }, 14, 'status.seg.env')),
-    h(Tip, { content: tipOf }, h('span', { className: 'dsws-timebtn dsws-hov', onClick: function (e: any) { e.stopPropagation(); refreshAll(s) }, 'aria-label': tr('nav.refreshTitle'),
+    inComposer ? null : h(Tip, { content: tr('nav.envTitle', { n: n < 0 ? '?' : String(n), t: String(envTotal(s)) }) }, seg(n < 0 ? 'alert' : (n === envTotal(s) ? 'check' : 'dot'), [h('span', { 'data-fold-priority': 4 }, tr('nav.env')), h('span', { className: 'dsws-num', 'data-fold-priority': 5 }, envLabel(s))], n < 0 ? '#f87171' : n === envTotal(s) ? '#4ade80' : '#f59e0b', function () { go('checks') }, 14, 'status.seg.env')),
+    h(Tip, { content: inComposer ? tr('nav.refreshTitle') : tipOf }, h('span', { className: 'dsws-timebtn dsws-hov', onClick: function (e: any) { e.stopPropagation(); refreshAll(s) }, 'aria-label': tr('nav.refreshTitle'),
       // 接线（#1335 界面反馈）：刷新那颗带图标带文字，属于文字类控件；日志标识 status.refresh。
       'data-press': 'button',
-      'data-log': 'status.refresh' }, [h('span', { className: 'dsws-rficon' + (s.refreshing ? ' dsws-spin' : '') }, [Ic({ n: 'refresh', size: 11 })]), h('span', { 'data-fold-priority': 2 }, tr('nav.refresh')), h('span', { key: 'dd', 'data-fold-priority': 3, style: { color: freshColor } }, splitTimeStr(' ' + timeStr).date), h('span', { key: 'tt', 'data-fold-priority': 6, style: { color: freshColor } }, splitTimeStr(' ' + timeStr).time)])),
+      'data-log': 'status.refresh' }, [h('span', { className: 'dsws-rficon' + (s.refreshing ? ' dsws-spin' : '') }, [Ic({ n: 'refresh', size: 11 })]), h('span', { 'data-fold-priority': 2 }, tr('nav.refresh')), inComposer ? null : h('span', { key: 'dd', 'data-fold-priority': 3, style: { color: freshColor } }, splitTimeStr(' ' + timeStr).date), inComposer ? null : h('span', { key: 'tt', 'data-fold-priority': 6, style: { color: freshColor } }, splitTimeStr(' ' + timeStr).time)])),
     h(SkillFloatList, { s: s }),
     logDotOn ? h(StatusLogDot, { s: s }) : null,
-    ...deckDoorCapsuleTail(h, s, capsuleToggle),
+    ...(inComposer ? [capsuleToggle] : deckDoorCapsuleTail(h, s, capsuleToggle)),
     // #1297：入口浮层挂在状态栏这一层（不是悬停菜单里）：菜单随鼠标离开关门时浮层不受影响，
     //   打开后鼠标可以自由移到浮层上选卡。
     h(EntryChooser, { key: 'entryChooser', st: s, from: 'statusbar' }),
@@ -487,7 +490,7 @@ export const StatusBar = (props: any) => {
   //   这里因此不再声明它；两个转调包装留着，卡的界面在那边直接调用它们。
   if (!bannerStep) {
     // 无 banner 时为胶囊 + 常驻收起按钮（#422：收起即整个功能区消失）
-    return h('div', { style: Object.assign({ display: 'flex', flex: 'none', flexDirection: 'column', alignItems: 'center', gap: 2, overflow: RDOM ? 'hidden' : 'visible' }, dswsStatusDockGeom()) }, [modalSeat, deckDoorConfirmEl(h, s), deckDoorCloseConfirmEl(h, s), workspaceFileNoteEl(s), capsule])
+    return h('div', { style: Object.assign({ display: 'flex', flex: 'none', flexDirection: 'column', alignItems: 'center', gap: 2, overflow: RDOM ? 'hidden' : 'visible' }, dswsStatusDockGeom()) }, [modalSeat, ...doorConfirmations, workspaceFileNoteEl(s), capsule])
   }
   const bann = function (text: any, btnLabel: any, onBtn: any, foldable: any, alt: any) {
     // #669：这颗叉（收起整个功能区）与左边那颗主按钮之间留 12px —— 原来只隔 6px，两颗按钮长得一样高、
@@ -537,7 +540,7 @@ export const StatusBar = (props: any) => {
   })()
   return h('div', { style: Object.assign({ display: 'flex', flex: 'none', flexDirection: 'column', alignItems: 'center', gap: 4, position: 'relative' }, dswsStatusDockGeom()) }, [
     stepBanner, workspaceFileNoteEl(s),
-    capsule, deckDoorConfirmEl(h, s), deckDoorCloseConfirmEl(h, s),
+    capsule, ...doorConfirmations,
     modalSeat,
     (s.gateModalOpen && s.gateModalSource==='status' ? h('div', { onClick:function(e: any){ if(e.target===e.currentTarget) closeGate() },
       // 接线（#1335 界面反馈）：点遮罩空白处会关掉这个窗，遮罩自己也是能点到的，所以接一组标识；

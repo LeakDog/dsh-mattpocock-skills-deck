@@ -1,11 +1,13 @@
-import { Command, MenuItem, Panel, SettingsPage, Slot, Style, type Context, type MountedSession, type PanelTab } from '@opencode/plugin/gui'
+import { Command, ComposerPill, MenuItem, Panel, SettingsPage, Slot, Style, type Context, type MountedSession, type PanelTab } from '@opencode/plugin/gui'
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { createEffect, createMemo, createSignal, onCleanup, Show, type JSX } from 'solid-js'
 import createDeckClient from 'virtual:deck-client'
+import { deckCapsuleStyle } from './deck-capsule-style'
 import { isConfirmedDeckWrite } from './deck-events'
 import { DeckIpc } from './deck-ipc'
+import { ForkUpdateButton } from './deck-update-entry'
 import { createDeckSessionServices, deckDraftWriter, localDeckSession, type DeckSessionsSnapshot } from './deck-window-sessions'
 
 interface DeckProps {
@@ -13,8 +15,11 @@ interface DeckProps {
   readonly session?: { id: string; cwd: string }
   readonly inputActions?: { setDraft(text: string): void }
   readonly hasStatusBar?: boolean
+  readonly composerExpanded?: boolean
+  readonly onCapsuleCollapse?: () => void
   readonly language?: string
   readonly settingsHeader?: HTMLElement
+  readonly onDeckClosedChange?: (closed: boolean | undefined) => void
   useSessions?<T>(selector: (snapshot: DeckSessionsSnapshot) => T): T
 }
 
@@ -127,8 +132,14 @@ function ReactDeckSlot(props: {
   readonly style?: JSX.CSSProperties
   readonly composer?: boolean
   readonly settingsHeader?: HTMLElement
+  readonly capsuleExpanded?: boolean
+  readonly onCapsuleCollapse?: () => void
+  readonly onDeckClosedChange?: (closed: boolean | undefined) => void
 }) {
-  let element!: HTMLDivElement
+  let home!: HTMLDivElement
+  const movable = props.composer ? document.createElement('div') : undefined
+  movable?.setAttribute('data-deck-opencode', '')
+  movable?.setAttribute('data-deck-capsule-modules', '')
   let root: ReturnType<typeof createRoot> | undefined
   const sessionProps = createMemo((): DeckProps => {
     const session = props.session
@@ -147,12 +158,114 @@ function ReactDeckSlot(props: {
   createEffect(() => {
     const language = props.ctx.locale.locale()
     const key = props.session?.key
-    root ??= createRoot(element)
+    const composerExpanded = props.composer ? !!props.capsuleExpanded : undefined
+    root ??= createRoot(movable ?? home)
     // 向 React 传入语言，让它在保留当前视图状态的同时重新翻译内容。
-    root.render(React.createElement(props.component, { ...sessionProps(), key, language, settingsHeader: props.settingsHeader }))
+    root.render(React.createElement(props.component, {
+      ...sessionProps(), key, language, settingsHeader: props.settingsHeader, onDeckClosedChange: props.onDeckClosedChange,
+      composerExpanded, onCapsuleCollapse: props.onCapsuleCollapse,
+    }))
   })
-  onCleanup(() => root?.unmount())
-  return <div ref={element} data-deck-opencode="" style={props.style} />
+  // SDK 只给胶囊按钮和弹出菜单，没有行内自定义插槽。在原生胶囊确认挂载后，将同一个 React 根接到其所在行。
+  if (movable) createEffect(() => {
+    home.append(movable)
+    if (!props.capsuleExpanded) return
+    let lane: Element | undefined
+    const fitCapsules = () => {
+      if (!lane || movable.parentElement !== lane) return
+      const bar = movable.querySelector('[data-log="status.capsule"]')
+      if (!bar) return
+      const setTextWidth = (width?: number) => {
+        movable.toggleAttribute('data-deck-capsule-icons-only', width === 0)
+        movable.toggleAttribute('data-deck-capsule-short-text', width !== undefined && width > 0)
+        if (width) movable.style.setProperty('--deck-capsule-text-width', `${width}px`)
+        else movable.style.removeProperty('--deck-capsule-text-width')
+      }
+      // 临时按展开状态读尺寸。自动收起不修改用户的展开状态，空间回来时可以直接恢复。
+      movable.removeAttribute('data-deck-capsule-auto-folded')
+      movable.style.removeProperty('--deck-capsule-center-offset')
+      const space = movable.getBoundingClientRect()
+      const available = space.width
+      const tiles = Array.from(bar.children).filter(child => child.getClientRects().length)
+      if (!tiles.length) return
+      const tileBounds = () => {
+        const boxes = tiles.map(tile => tile.getBoundingClientRect())
+        const left = Math.min(...boxes.map(box => box.left))
+        const right = Math.max(...boxes.map(box => box.right))
+        return { left, width: right - left }
+      }
+      setTextWidth()
+      const full = tileBounds()
+      let group = full
+      if (full.width > available) {
+        setTextWidth(0)
+        if (tileBounds().width > available) {
+          movable.setAttribute('data-deck-capsule-auto-folded', '')
+          movable.inert = true
+          return
+        }
+        // 少于一个字号的空间连省略号都放不下，直接保留图标。
+        let fitted = 0
+        let low = Math.ceil(parseFloat(getComputedStyle(bar).fontSize))
+        let high = Math.ceil(full.width)
+        while (low <= high) {
+          const width = Math.floor((low + high) / 2)
+          setTextWidth(width)
+          if (tileBounds().width <= available) { fitted = width; low = width + 1 }
+          else high = width - 1
+        }
+        setTextWidth(fitted)
+        group = tileBounds()
+      }
+      movable.inert = false
+      // 优先对齐输入框中心。只有胶囊会碰到两侧时，才移到同排空间容许的最近位置。
+      const composer = lane.getBoundingClientRect()
+      const desiredLeft = (composer.left + composer.right - group.width) / 2
+      const fittedLeft = Math.max(space.left, Math.min(desiredLeft, space.right - group.width))
+      const offset = fittedLeft - group.left
+      movable.style.setProperty('--deck-capsule-center-offset', `${offset}px`)
+    }
+    let frame: number | undefined
+    const scheduleFit = () => { frame ??= requestAnimationFrame(() => { frame = undefined; fitCapsules() }) }
+    const sizes = new ResizeObserver(scheduleFit)
+    const attach = () => {
+      const target = document.querySelector('[data-slot="session-plugin-pill"][aria-label="MattSkillsDeck"]')?.closest('[data-component="session-composer-lane"]')
+      if (!target || (target === lane && movable.parentElement === target)) return
+      lane = target
+      lane.append(movable)
+      sizes.disconnect()
+      sizes.observe(lane)
+      for (const child of lane.children) if (child !== movable) sizes.observe(child)
+      scheduleFit()
+    }
+    const observer = new MutationObserver((changes) => {
+      attach()
+      let layoutChanged = false
+      for (const change of changes) {
+        // 收起时两侧有宽度上限；内容变短但外框未变时，也要重算能否展开。
+        if (lane?.contains(change.target)) layoutChanged = true
+        if (change.target !== lane) continue
+        for (const child of change.removedNodes) if (child instanceof Element) sizes.unobserve(child)
+        for (const child of change.addedNodes) if (child instanceof Element && child !== movable && child.parentElement === lane) sizes.observe(child)
+      }
+      if (layoutChanged) scheduleFit()
+    })
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+    attach()
+    onCleanup(() => {
+      observer.disconnect()
+      sizes.disconnect()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      movable.removeAttribute('data-deck-capsule-auto-folded')
+      movable.removeAttribute('data-deck-capsule-icons-only')
+      movable.removeAttribute('data-deck-capsule-short-text')
+      movable.style.removeProperty('--deck-capsule-text-width')
+      movable.style.removeProperty('--deck-capsule-center-offset')
+      movable.inert = false
+    })
+  })
+  onCleanup(() => { root?.unmount(); movable?.remove() })
+  return <div ref={home} hidden={props.composer} data-deck-opencode={movable ? undefined : ''} style={props.style} />
 }
 
 /** 注册 OpenCode 入口，再把原版插槽及其操作接到窗口服务。 */
@@ -166,25 +279,53 @@ export function setupDeckWindow(ctx: Context) {
   const locale = deckWindowLocale(ctx)
   const { sessions, workspaces, uiWorkspace, current } = createDeckSessionServices(ctx)
   const entries = new Map<string, { slot: DeckSlot; component: DeckComponent }>()
+  const [expandedVisit, setExpandedVisit] = createSignal<object>()
+  const [deckClosed, setDeckClosed] = createSignal<{ session: MountedSession; closed: boolean | undefined }>()
+  const [pendingPanel, setPendingPanel] = createSignal<MountedSession>()
+  const sameRoute = (a: MountedSession | undefined, b: MountedSession) => a?.key === b.key && a.directory === b.directory
+  const closedFor = (session: MountedSession) => {
+    const status = deckClosed()
+    return status && sameRoute(status.session, session) ? status.closed : undefined
+  }
+  createEffect(() => {
+    const pending = pendingPanel()
+    if (!pending) return
+    const active = current()
+    if (!sameRoute(active, pending)) {
+      setPendingPanel(undefined)
+      return
+    }
+    if (closedFor(pending) !== false) return
+    setPendingPanel(undefined)
+    ctx.layout.open(panelKey, pending)
+  })
 
   const openPanel = (session = current()) => {
     if (!session) throw new Error('Deck 需要一个本机 OpenCode 会话')
+    if (closedFor(session)) {
+      setPendingPanel(session)
+      return
+    }
     ctx.layout.open(panelKey, session)
   }
-  const openTabIn = (id: string) => {
+  const routeFor = (id: string, cwd: string) => {
     // 原版界面可能还在处理上一个会话的回调，不能顺手打开当前会话的面板。
     const session = current()
-    if (session?.id !== id) throw new Error('Deck 操作的会话已离开当前路由')
-    openPanel(session)
+    if (session?.id !== id || session.directory !== cwd) throw new Error('Deck 操作的会话已离开当前路由')
+    return session
   }
   const connection = {
     rpc: {
       async call(_channel: string, _endpoint: string, { method, payload }: DeckRpcCall): Promise<DeckRpcReply> {
+        const reply = await ipc.call({ endpoint: method, payload }, { signal: ctx.signal }) as DeckRpcReply
         if (method === 'cwd' && payload && typeof payload === 'object' && 'sessionId' in payload && typeof payload.sessionId === 'string') {
-          const cwd = sessions.get(payload.sessionId)?.cwd
-          if (cwd) return { ok: true, value: { ok: true, cwd } }
+          // 宿主能同时带回规范工作区根，胶囊开关不必等工单快照。对于未落盘的会话保留 SDK 目录回退。
+          if (!reply.ok || !(reply.value as { ok?: boolean } | undefined)?.ok) {
+            const cwd = sessions.get(payload.sessionId)?.cwd
+            if (cwd) return { ok: true, value: { ok: true, cwd } }
+          }
         }
-        return await ipc.call({ endpoint: method, payload }, { signal: ctx.signal }) as DeckRpcReply
+        return reply
       },
     },
   }
@@ -213,7 +354,10 @@ export function setupDeckWindow(ctx: Context) {
     workspaces,
     uiWorkspace,
     timer: timer.service,
-    sidebarRight: { openTab: () => openPanel(), openTabIn },
+    sidebarRight: {
+      openTab: () => openPanel(),
+      openTabIn: (id: string, _kind: string, options: { cwd: string }) => openPanel(routeFor(id, options.cwd)),
+    },
     // 原版先向宿主登记标签类型，成功后才提供标题和正文插槽。
     sidebarRightTabs: { register: () => () => {} },
     slots: {
@@ -251,6 +395,7 @@ export function setupDeckWindow(ctx: Context) {
   if (!status || !details || !settings) throw new Error('Deck 客户端未登记原版状态栏、面板或设置页')
 
   ctx.add(Style, deckTheme)
+  ctx.add(Style, deckCapsuleStyle)
   // 原版控制台和建议浮层也用这个属性区分深浅配色。
   const body = document.body
   const themeAttribute = 'data-ds-dark-theme'
@@ -273,17 +418,20 @@ export function setupDeckWindow(ctx: Context) {
     id: panelId,
     region: 'side',
     mobile: { get title() { return label() }, icon: 'dot-grid', order: 40, kind: 'menu' },
-    list: ({ open, session }) => localDeckSession(session) && open.includes(panelId) ? [tab] : [],
+    list: ({ open, session }) => localDeckSession(session) && !closedFor(session) && open.includes(panelId) ? [tab] : [],
     render: (props) => (
       <Show when={localDeckSession(props.session)}>
         {(session) => <ReactDeckSlot ctx={ctx} component={details.component} session={session()} style={{ height: '100%', 'min-height': 0 }} />}
       </Show>
     ),
   })
-  ctx.add(Command, (): Command => ({
-    id: 'open', title: label(), enabled: !!current(), section: 'session', slash: { name: 'matt-skills' },
-    run: () => { if (current()) openPanel() },
-  }))
+  ctx.add(Command, (): Command => {
+    const session = current()
+    return {
+      id: 'open', title: label(), enabled: !!session && !closedFor(session), section: 'session', slash: { name: 'matt-skills' },
+      run: () => { const active = current(); if (active && !closedFor(active)) openPanel(active) },
+    }
+  })
   // V2 没有自定义工具回执插槽。命令面板仍可打开原版工具视图。
   if (runPanel) ctx.add(Command, (): Command => ({
     id: 'controls',
@@ -303,19 +451,43 @@ export function setupDeckWindow(ctx: Context) {
   }))
   ctx.add(MenuItem, (): MenuItem | undefined => {
     const session = current()
-    if (!session) return undefined
+    if (!session || closedFor(session)) return undefined
     return {
       id: 'open', menu: 'session.panel', title: label(), icon: 'dot-grid',
       opened: ctx.layout.state(panelKey, session) !== 'closed',
       run: () => openPanel(session),
     }
   })
-  // 暂时不展示聊天栏按钮。原版状态组件继续处理当前会话的建议和草稿。
+  ctx.add(ComposerPill, {
+    id: 'deck',
+    order: -10,
+    show(input) {
+      const session = input.session
+      // 工作区未识别前，不能写入原版胶囊的工作区级开关。
+      if (!localDeckSession(session) || !sameRoute(current(), session) || closedFor(session) === undefined) return
+      return {
+        label: 'MattSkills', title: 'MattSkillsDeck', icon: 'dot-grid',
+        run: () => setExpandedVisit(expandedVisit() === session.visit ? undefined : session.visit),
+      }
+    },
+  })
   ctx.add(Slot, {
     at: 'session.header',
     render: (input) => (
       <Show when={input.active && localDeckSession(input.session)}>
-        {(session) => <div hidden><ReactDeckSlot ctx={ctx} component={status.component} session={session()} composer /></div>}
+        {(session) => <ReactDeckSlot ctx={ctx} component={status.component} session={session()} composer
+          capsuleExpanded={expandedVisit() === session().visit}
+          onCapsuleCollapse={() => setExpandedVisit(undefined)}
+          onDeckClosedChange={(closed) => {
+            const routed = session()
+            if (!sameRoute(current(), routed)) return
+            setDeckClosed({ session: routed, closed })
+            if (closed) {
+              setExpandedVisit(undefined)
+              if (ctx.layout.state(panelKey, routed) !== 'closed') ctx.layout.close(panelKey, routed)
+            }
+          }}
+        />}
       </Show>
     ),
   })
@@ -327,8 +499,15 @@ export function setupDeckWindow(ctx: Context) {
       const [header, setHeader] = createSignal<HTMLDivElement>()
       const settingsText = locale.bind('dsws')
       return (
-        <ctx.ui.SettingsLayout title={label()} description={settingsText('cfg.sub')} actions={<div ref={setHeader} />}>
-          <ReactDeckSlot ctx={ctx} component={settings.component} session={current()} settingsHeader={header()} />
+        <ctx.ui.SettingsLayout title={label()} description={settingsText('cfg.sub')} actions={
+          <div style={{ display: 'flex', 'align-items': 'center', gap: '4px', 'flex-wrap': 'wrap' }}>
+            <ForkUpdateButton ctx={ctx} />
+            <div ref={setHeader} />
+          </div>
+        }>
+          <Show when={header()}>
+            {(actions) => <ReactDeckSlot ctx={ctx} component={settings.component} session={current()} settingsHeader={actions()} />}
+          </Show>
         </ctx.ui.SettingsLayout>
       )
     },

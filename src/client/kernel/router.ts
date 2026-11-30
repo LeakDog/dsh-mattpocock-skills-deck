@@ -134,7 +134,7 @@ export const openInNativeRight = function (st: any): boolean {
   if (!(api && typeof api.openTab === 'function')) return false;
   try {
     if (isEnabled('debug')) logPanelStage('native-open', panelNow() - panelClock.t0);
-    if (st.sessionId && typeof api.openTabIn === 'function') api.openTabIn(st.sessionId, DECK_NATIVE_TAB_KIND, { revealIfOpened: true });
+    if (st.sessionId && typeof api.openTabIn === 'function') api.openTabIn(st.sessionId, DECK_NATIVE_TAB_KIND, { revealIfOpened: true, cwd: st.cwd });
     else api.openTab(DECK_NATIVE_TAB_KIND, { revealIfOpened: true });
     if (isEnabled('debug')) logPanelStage('native-opened', panelNow() - panelClock.t0);
   } catch (e) { return false; }

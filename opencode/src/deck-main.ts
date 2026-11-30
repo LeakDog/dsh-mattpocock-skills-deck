@@ -6,8 +6,10 @@ import { createDeckHost } from './deck-host.ts'
 import { DeckIpc } from './deck-ipc.ts'
 import { DeckNaming } from './deck-naming-rpc.ts'
 import { activeDeckSessions, connectDeckEvents } from './deck-events.ts'
+import { checkForkUpdate } from './deck-update.ts'
 
 declare const __DECK_HOST_ENTRY__: string
+declare const __DECK_SOURCE_REVISION__: string
 
 function nativePath(target: string, directory: boolean) {
   if (!path.isAbsolute(target) || target.startsWith('\\\\') || target.startsWith('//')) {
@@ -80,6 +82,7 @@ export const setupDeckMain: Plugin.MainSetup = (ctx) => {
   })
   ctx.onCleanup(() => host.dispose())
   const ipc = ctx.provide(DeckIpc, {
+    checkForkUpdate: (_input, caller) => checkForkUpdate(__DECK_SOURCE_REVISION__, caller.signal),
     async call({ endpoint, payload }, caller) {
       const window = ctx.windows.get(caller.window)
       if (!window || caller.signal.aborted) throw new Error('调用面板的窗口已关闭。')

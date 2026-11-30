@@ -9,6 +9,7 @@ type ToolCall = Parameters<OpenCodeTool['execute']>[1]
 type DeckResult = { status: string; text: string; reason?: string; data?: unknown }
 type DeckDefinition = { name: string; description: string; parameters: OpenCodeTool['input'] }
 type ConfigParseResult = { ok: true; readonly: boolean } | { ok: false; reason: string }
+type DeckSwitches = { known: boolean; offKeys: string[] }
 
 // 原版 DSH 的构建产物不带类型声明；这里只声明 OpenCode 要用的那部分契约。
 function importDeck<T>(path: string): Promise<T> {
@@ -16,7 +17,7 @@ function importDeck<T>(path: string): Promise<T> {
 }
 
 async function loadDeckContracts() {
-  const [assembly, table, options, writeEvents, root, config, layout, suggestions] = await Promise.all([
+  const [assembly, table, options, writeEvents, root, config, layout, suggestions, toolGate] = await Promise.all([
     importDeck<{ DECK_TOOL_FACTORIES: readonly unknown[] }>('deck/registration/host-assemble.js'),
     importDeck<{
       createDeckTools(factories: readonly unknown[]): { definitions: DeckDefinition[]; missing: string[] }
@@ -43,11 +44,15 @@ async function loadDeckContracts() {
     importDeck<{
       createSuggestNextSteps(): { definition: DeckDefinition; run(exec: unknown, args: unknown): Promise<DeckResult> }
     }>('deck/tools/suggest-next-steps.js'),
+    importDeck<{
+      deckSwitchesOf(value: unknown): DeckSwitches
+      shouldGateAgent(cwd: string, switches: DeckSwitches, deps: { canonicalKey(cwd: string): string | Promise<string> }): Promise<boolean>
+    }>('lib/deckToolGate.js'),
   ])
   // 只取原版工具定义；模型调用一律通过真正的原版宿主执行。
   const { definitions, missing } = table.createDeckTools(assembly.DECK_TOOL_FACTORIES)
   if (missing.length) throw new Error(`原版 Deck 工具定义不完整：${missing.join('、')}`)
-  return { definitions, options, writeEvents, root, config, layout, suggestions }
+  return { definitions, options, writeEvents, root, config, layout, suggestions, toolGate }
 }
 
 type DeckContracts = Awaited<ReturnType<typeof loadDeckContracts>>
@@ -120,6 +125,17 @@ export async function registerDeckTools(ctx: Plugin.Context, host: Host) {
   const { schema, render } = contracts.options.deckAgentOutputSchemaRaw()
   const probe = contracts.options.probeDefinition
   const suggestions = contracts.suggestions.createSuggestNextSteps()
+  const gate = contracts.toolGate
+  const resolveRoot = (cwd: string) => contracts.root.resolveWorkspaceRoot(cwd, { getFs: () => ({ lstat, realpath }) })
+  const deckDisabled = unsupported('deck-disabled', '此工作区已关闭 MattSkillsDeck。可通过聊天栏的 Deck 胶囊或设置重新开启。')
+
+  // OpenCode 的工具清单对所有会话共用，按实际调用的会话检查工作区开关。
+  async function isDisabled(cwd: string, canonicalKey: (cwd: string) => string | Promise<string>) {
+    const settings = await host.call('getSettings')
+    if (!settings.ok) return false
+    const result = settings.value as { ok?: boolean; value?: unknown } | undefined
+    return result?.ok === true && await gate.shouldGateAgent(cwd, gate.deckSwitchesOf(result.value), { canonicalKey })
+  }
 
   // OpenCode 向模型发送内容时优先用 content，必须把三态和原版明细一起放进去。
   function reply(args: unknown, value: DeckResult) {
@@ -136,6 +152,7 @@ export async function registerDeckTools(ctx: Plugin.Context, host: Host) {
       async execute(args, call) {
         const session = await ctx.session.get({ sessionID: call.sessionID }, { signal: call.signal })
         const cwd = session.location.directory
+        if (await isDisabled(cwd, async (path) => (await resolveRoot(path)).root)) return reply(args, deckDisabled)
         await assertPermission(ctx, call, suggestions.definition.name, cwd)
         return reply(args, await suggestions.run({ callId: call.id, signal: call.signal, session: { id: call.sessionID, header: { cwd } } }, args))
       },
@@ -157,7 +174,9 @@ export async function registerDeckTools(ctx: Plugin.Context, host: Host) {
             return reply(args, unsupported('no-session-context', '当前会话没有可用的本机工作目录。'))
           }
 
-          const { root } = await contracts.root.resolveWorkspaceRoot(cwd, { getFs: () => ({ lstat, realpath }) })
+          const { root } = await resolveRoot(cwd)
+          // 关闭的工作区必须在权限询问和写入检查之前短路；全局注册的工具清单不能让它重新弹出授权。
+          if (await isDisabled(cwd, () => root)) return reply(args, deckDisabled)
           // 上溯可能命中 OpenCode 当前检出目录以外的工作区，仍需按 OpenCode 的目录权限判断。
           const checkout = ctx.location.directory === cwd ? ctx.location.project.directory : cwd
           if (!contains(cwd, root) && (dirname(checkout) === checkout || !contains(checkout, root))) {
@@ -167,7 +186,6 @@ export async function registerDeckTools(ctx: Plugin.Context, host: Host) {
           // 本地 Markdown 后端也会改文件；同时服从 plan 等 agent 已有的 edit 限制。
           if (isWrite) await assertPermission(ctx, call, 'edit', root)
           call.signal.throwIfAborted()
-
           let value = await checkWorkspace(root, contracts)
           if (isProbe) {
             const diagnostic = {

@@ -1,10 +1,22 @@
 import { gui } from '@opencode/plugin/gui/vite'
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 
 const clientEntry = fileURLToPath(new URL('../package/lib/client.js', import.meta.url))
 const hostEntry = fileURLToPath(new URL('../package/lib/index.js', import.meta.url))
+
+function sourceRevision() {
+  const root = fileURLToPath(new URL('../', import.meta.url))
+  if (!existsSync(new URL('../.git', import.meta.url))) return ''
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return ''
+  }
+}
 
 // 保留原版界面代码，只把 DSH 的模块注册替换成 OpenCode 可以调用的工厂。
 function deckClient(): Plugin {
@@ -33,6 +45,7 @@ function deckClient(): Plugin {
 export default defineConfig({
   define: {
     __DECK_HOST_ENTRY__: JSON.stringify(hostEntry),
+    __DECK_SOURCE_REVISION__: JSON.stringify(sourceRevision()),
     // React 由插件打包；Electron 窗口的插件运行域没有全局 process。
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
