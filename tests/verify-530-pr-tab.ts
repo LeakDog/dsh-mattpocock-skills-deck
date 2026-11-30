@@ -117,6 +117,29 @@ const htmlSmoke: string = await (async () => {
       await act(async () => { await new Promise((r) => setTimeout(r, 25)) })
       if (container.innerHTML.includes('dsws-tabs')) break
     }
+    const rail = container.querySelector('.dsws-tabs')
+    if (rail) {
+      // jsdom 没有布局：只代入确定的宽度，让真实组件负责点击、渲染与重算折叠。
+      let width = 290
+      Object.defineProperties(rail, {
+        clientWidth: { get: () => width },
+        scrollWidth: { get: () => 200 + rail.querySelectorAll('[data-priority]:not(.collapsed)').length * 30 },
+      })
+      const tab = (key: string) => rail.querySelector<HTMLButtonElement>(`[data-ink-key="${key}"]`)!
+      const folded = (key: string) => tab(key).classList.contains('collapsed')
+      const selectTab = (key: string) => act(async () => { tab(key).click() })
+      window.dispatchEvent(new window.Event('resize'))
+      for (const key of ['skills', 'versionControl']) {
+        check(folded(key), `窄栏里未选中的 ${key} 初始只显示图标`)
+        await selectTab(key)
+        check(tab(key).classList.contains('on') && !folded(key), `选中 ${key} 后显示文字`)
+        await selectTab('list')
+        check(tab('list').classList.contains('on') && folded(key), `不改变栏宽，切回列表后 ${key} 自动恢复成图标`)
+      }
+      width = 640
+      window.dispatchEvent(new window.Event('resize'))
+      check(!rail.querySelector('.collapsed'), '放宽侧栏后全部显示文字')
+    }
     return container.innerHTML
   } catch (e) {
     return 'RENDER-THREW:' + (e as Error).message

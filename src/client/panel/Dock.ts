@@ -146,20 +146,20 @@ loadSnapshot(s,true,true)}else{s.selection=prev;try{if(s.cwd)setCachedSelection(
       const tabsRef = React.useRef(null)
       const tabs = useTabsRow(s, tabsRef)
       const headRef = React.useRef(null)
-      React.useEffect(function () {
+      React.useLayoutEffect(function () {
+        const t: HTMLElement | null = tabsRef.current
+        if (!t) return
         const applyFold = function () {
-          const t = tabsRef.current
-          if (!t) return
-          const btns = t.querySelectorAll('[data-priority]')
+          const btns = t.querySelectorAll<HTMLElement>('[data-priority]')
           // 测量阶段临时禁用 transition（max-width 动画会污染 scrollWidth 测量 → 0/6 抖动）
           t.classList.add('dsws-no-anim')
           // 1) 全展开 + 强制 reflow（拿到"内容真实放得下"的基准）
           for (let i = 0; i < btns.length; i++) btns[i].classList.remove('collapsed')
           void t.offsetWidth
-          // 2) 从最不重要（priority 大）逐个折叠，直到放得下（scrollWidth 溢出判定）
+          // 2) 选中的页签最后让位，切走后恢复原优先级；只剩图标的空间也能显示选中态。
           const items = Array.from(btns)
-            .map(function (b: any) { return { el: b, p: Number(b.dataset.priority || 99) } })
-            .sort(function (a: any, b: any) { return b.p - a.p })
+            .map(function (b) { return { el: b, p: b.matches('.dsws-tab.on') ? 0 : Number(b.dataset.priority || 99) } })
+            .sort(function (a, b) { return b.p - a.p })
           for (const it of items) {
             if (t.scrollWidth <= t.clientWidth + 1) break
             it.el.classList.add('collapsed')
@@ -170,23 +170,21 @@ loadSnapshot(s,true,true)}else{s.selection=prev;try{if(s.cwd)setCachedSelection(
           t.dataset.tabsLevel = String(t.querySelectorAll('[data-priority].collapsed').length)
           t.classList.remove('dsws-no-anim')
         }
-        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function () { applyFold() }) : null
-        let observed: any = null
-        const apply = function () {
-          const t = tabsRef.current
-          if (!t) return
-          if (ro && observed !== t) {
-            if (observed) { try { ro.unobserve(observed) } catch (e) { /* noop */ } }
-            ro.observe(t)
-            observed = t
-          }
-          applyFold()
+        // React 在页签切换时会重写 className，即使栏宽没变也要在绘制前重新折叠。
+        applyFold()
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(applyFold) : null
+        if (ro) ro.observe(t)
+        let active = true
+        if (typeof window !== 'undefined') window.addEventListener('resize', applyFold)
+        if (typeof document !== 'undefined' && document.fonts?.status === 'loading') {
+          document.fonts.ready.then(function () { if (active) applyFold() })
         }
-        apply()
-        if (typeof window !== 'undefined') window.addEventListener('resize', apply)
-        if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) document.fonts.ready.then(apply)
-        return function () { if (ro) ro.disconnect(); if (typeof window !== 'undefined') window.removeEventListener('resize', apply) }
-      }, [])
+        return function () {
+          active = false
+          if (ro) ro.disconnect()
+          if (typeof window !== 'undefined') window.removeEventListener('resize', applyFold)
+        }
+      }, [s.tab, showPrTab, _showBackendFullscreen])
       // 头部第一行那一排随宽度逐字变短的判据在 panel/headFold.js（纯函数，只有一条阶梯）；
       //   这里把「现在该画什么」的数据凑齐，再算出当前档位下每个元素画什么 —— 渲染与折叠机读的都是它。
       const headBox = (typeof truthFreshnessBox === 'function') ? truthFreshnessBox(s, Date.now()) : null
