@@ -33,6 +33,8 @@
 
 ## 2. 文档同源与 human-first
 
+> 本节记录上游 DSH 的发布约定。OpenCode Fork 独立维护 README 和 GitHub About，保留移植时的上游致谢，不运行上游的星标图与致谢定时任务。根 README 改动后，通过构建同步包内副本，再运行 `npm run readme:check`。
+
 - GitHub About 的描述与包清单的介绍文字保持同句，逐字对应。
 - 任何数字（如技能数量 25、版本数量）与能力名在对外描述变更前，需在产物中逐项可检索到，避免夸大。
 - 话题始终包含 `dsh-plugin`，以便被插件市场与搜索正确发现。
